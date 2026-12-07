@@ -19,6 +19,8 @@ Panel {
   ipcTarget: "predmaxim.vpn"
 
   readonly property var tr: I18n.translator(I18n.textLanguage(function(name) { return Quickshell.env(name) }))
+  readonly property var llmService: root.bar && root.bar.shell ? root.bar.shell.serviceFor("predmaxim.vpn") : null
+  readonly property var llmFirewallView: root.llmService ? root.llmService.llmFirewallView : null
   // The window's text: the theme's. barForeground (the icon's) follows the
   // wallpaper on a transparent bar (dark on a light one) while the window stays dark.
   readonly property color fg: root.bar ? root.bar.foreground : Color.foreground

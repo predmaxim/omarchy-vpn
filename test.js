@@ -5,7 +5,8 @@ const src = fs.readFileSync(__dirname + "/Model.js", "utf8").replace(".pragma li
 const M = new Function(src + `; return { defaults, load, randomSecret, clone, patch, idFor, classify, host,
   decodeTitle, splitResponse, urlSubscription, linksSubscription, addSubscription, removeSubscription, useSubscription,
   setEnabled, normalizeDomain, addDomain, removeDomain, normalizeAddress, addAddress, removeAddress, sectionEntries, addRule, inUse, buildConfig, files, writerEnv, WRITE_SCRIPT, status, view, isError,
-  isConnecting, glyph, tooltip, retryDelay, TEST_URL, parseState }`)()
+  isConnecting, glyph, tooltip, retryDelay, TEST_URL, parseState,
+  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify }`)()
 
 // state.json: broken or partial files fall back to defaults field by field
 assert.deepStrictEqual(M.load("{broken"), M.defaults(""))
@@ -250,7 +251,7 @@ assert.deepStrictEqual([0, 1, 2, 3, 9].map(M.retryDelay), [5000, 15000, 60000, 3
 
 // Every tr() in the QML and Model.js has a Russian line
 const I = new Function(fs.readFileSync(__dirname + "/I18n.js", "utf8").replace(".pragma library", "") + "; return { TABLES }")()
-for (const f of ["Panel.qml", "Status.qml", "Model.js"]) {
+for (const f of ["Panel.qml", "Status.qml", "Service.qml", "Model.js"]) {
   if (!fs.existsSync(__dirname + "/" + f)) continue
   for (const m of fs.readFileSync(__dirname + "/" + f, "utf8").matchAll(/\btr\("((?:[^"\\]|\\.)*)"/g))
     assert.ok(Object.prototype.hasOwnProperty.call(I.TABLES.ru, JSON.parse(`"${m[1]}"`)), f + ": no ru for " + m[1])
@@ -260,7 +261,7 @@ for (const f of ["Panel.qml", "Status.qml", "Model.js"]) {
 // shadows the built-in and reads as undefined (rules.md §9: "state" broke Status.qml,
 // id "status" read as Loader.status inside PanelHero's components)
 const builtins = ["state", "status", "data", "children", "visible", "enabled", "opacity", "parent", "left", "right", "top", "bottom", "x", "y", "width", "height", "states", "focus", "settings", "opened", "bar"]
-for (const f of ["Panel.qml", "Status.qml"]) {
+for (const f of ["Panel.qml", "Status.qml", "Service.qml"]) {
   if (!fs.existsSync(__dirname + "/" + f)) continue
   for (const m of fs.readFileSync(__dirname + "/" + f, "utf8").matchAll(/^\s*(?:readonly\s+|required\s+)?property\s+\S+\s+(\w+)/gm))
     assert.ok(!builtins.includes(m[1]), f + ": property '" + m[1] + "' shadows a built-in")
@@ -394,6 +395,25 @@ assert.deepStrictEqual(M.buildConfig(M.patch(cs, { llmFirewall: true, llmFirewal
 assert.deepStrictEqual(M.buildConfig(M.patch(cs, { llmFirewall: true, llmFirewallHosts: [] })), before)
 assert.deepStrictEqual(M.buildConfig(vx).rules.slice(0, 3),
   ["IP-CIDR,160.79.104.0/23,VPN,no-resolve", "IP-CIDR6,2607:6bc0::/48,VPN,no-resolve", "PROCESS-NAME,xray,DIRECT"])
+const S = M.patch(cs, {enabled: true, llmFirewall: true});
+const T = {tun: true};
+assert.strictEqual(M.llmFirewallStatus(M.patch(S, {llmFirewall: false}), T, true, false, true, "llm-firewall", null, trEn).kind, "off");
+assert.strictEqual(M.llmFirewallStatus(S, {tun: false}, true, false, false, "", null, trEn).kind, "vpn-off");     // VPN выключен — не bypass
+assert.strictEqual(M.llmFirewallStatus(S, T, false, false, false, "", null, trEn), null);                        // API mihomo молчит
+assert.strictEqual(M.llmFirewallStatus(S, T, true, true, true, "", null, trEn), null);                           // перезапуск из commit
+assert.strictEqual(M.llmFirewallStatus(S, T, true, false, true, "", null, trEn), null);  // commit: state.json новый, mihomo ещё без LLM
+assert.strictEqual(M.llmFirewallStatus(S, T, true, false, false, "", null, trEn), null); // то же при мёртвой службе: тревога после перезапуска
+assert.strictEqual(M.llmFirewallStatus(S, T, true, false, false, "VPN", null, trEn).kind, "bypass");             // Review Focus 2
+assert.strictEqual(M.llmFirewallStatus(S, T, true, false, true, "VPN", null, trEn).kind, "bypass");              // служба жива, группа переключилась
+assert.strictEqual(M.llmFirewallStatus(M.patch(S, {llmFirewallFailOpen: false}), T, true, false, false, "", null, trEn).kind, "blocked"); // Review Focus 4
+assert.strictEqual(M.llmFirewallStatus(S, T, true, false, true, "llm-firewall", {findings_24h: 3, unlabeled_groups: 2, mitm_hosts: S.llmFirewallHosts}, trEn).kind, "ok");
+assert.strictEqual(M.llmFirewallStatus(S, T, true, false, true, "llm-firewall", {findings_24h: 0, unlabeled_groups: 0, mitm_hosts: ["api.anthropic.com"]}, trEn).kind, "hosts-mismatch");
+assert.strictEqual(M.llmFirewallStatus(M.patch(S, {llmFirewallAgents: []}), T, true, false, true, "", null, trEn).kind, "no-agents");
+assert.strictEqual(M.llmFirewallShouldNotify("ok", "bypass"), true);
+assert.strictEqual(M.llmFirewallShouldNotify("bypass", "bypass"), false);
+assert.strictEqual(M.llmFirewallChangeNotify(null, {last_change_id: 5, last_change: "settings: retention_days"}, trEn), null);
+assert.ok(M.llmFirewallChangeNotify(5, {last_change_id: 6, last_change: "settings: retention_days"}, trEn).includes("retention_days"));
+assert.strictEqual(M.llmFirewallChangeNotify(6, {last_change_id: 6, last_change: "x"}, trEn), null);
 assert.strictEqual(M.buildConfig(xs).rules[0], "PROCESS-NAME,xray,DIRECT")
 assert.strictEqual(M.buildConfig(xs).tun.device, "Meta")
 // the guard's list file: a network per line; empty when the list is

@@ -585,6 +585,35 @@ function status(configs, proxies, providers) {
     delay: history.length ? history[history.length - 1].delay : -1, counts: counts }
 }
 
+function llmFirewallStatus(state, st, apiUp, quiet, svcActive, groupNow, apiStatus, tr) {
+  if (!state.llmFirewall) return { kind: "off", text: tr("Off — agent traffic bypasses the gateway"), alert: false }
+  if (!apiUp || quiet) return null
+  if (!state.enabled || !st.tun) return { kind: "vpn-off", text: tr("VPN is off — agent traffic bypasses the gateway"), alert: false }
+  if (!state.llmFirewallAgents.length || !state.llmFirewallHosts.length)
+    return { kind: "no-agents", text: tr("no agents to intercept"), alert: false }
+  // Пока группа LLM не загружена, mihomo работает на конфиге до применения (см. buildConfig).
+  if (state.llmFirewallFailOpen && !groupNow) return null
+  if (!svcActive || (state.llmFirewallFailOpen && groupNow !== "llm-firewall")) {
+    if (state.llmFirewallFailOpen)
+      return { kind: "bypass", text: tr("gateway unavailable, traffic is bypassing it"), alert: true }
+    return { kind: "blocked", text: tr("gateway unavailable, agent LLM traffic is blocked"), alert: true }
+  }
+  if (!apiStatus) return { kind: "ok", text: tr("Working"), alert: false }
+  var hosts = new Set(apiStatus.mitm_hosts)
+  if (new Set(state.llmFirewallHosts).size !== hosts.size || state.llmFirewallHosts.some(function(host) { return !hosts.has(host) }))
+    return { kind: "hosts-mismatch", text: tr("host lists differ: routing in omarchy-vpn, decryption in the web interface"), alert: false }
+  return { kind: "ok", text: tr("Working; findings in 24 hours: %1", apiStatus.findings_24h), alert: false }
+}
+
+function llmFirewallShouldNotify(prevKind, kind) {
+  return prevKind !== kind && (kind === "bypass" || kind === "blocked")
+}
+
+function llmFirewallChangeNotify(prevId, s, tr) {
+  return prevId !== null && s && s.last_change_id > prevId
+    ? tr("LLM firewall: settings changed (%1)", s.last_change) : null
+}
+
 // The subscription in use: mihomo's pick in the VPN group (the fallback may have moved off
 // the one picked by hand, state.active), the picked one while mihomo has none to say.
 function inUse(state, st) {
