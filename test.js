@@ -450,6 +450,25 @@ assert.strictEqual(M.llmFirewallStatus(S, T, true, false, true, "llm-firewall", 
 assert.strictEqual(M.llmFirewallStatus(M.patch(S, {llmFirewallAgents: []}), T, true, false, true, "", null, trEn).kind, "no-agents");
 assert.strictEqual(M.llmFirewallShouldNotify("ok", "bypass"), true);
 assert.strictEqual(M.llmFirewallShouldNotify("bypass", "bypass"), false);
+
+// Смена режима должна сразу убрать старый статус, даже если опрос не ответил.
+const statusQml = fs.readFileSync(__dirname + "/Status.qml", "utf8")
+const loadStatus = new Function("root", "Model", "text", statusQml.match(/^    onLoaded: \{\n([\s\S]*?)^    \}/m)[1])
+const off = M.patch(S, {llmFirewall: false})
+const closed = M.patch(S, {llmFirewallFailOpen: false})
+for (const [name, saved, next, expected] of [
+  ["enabled", off, S, null],
+  ["fail closed", S, closed, null],
+  ["fail open", closed, S, null],
+  ["same mode", S, M.patch(S, {blockAds: !S.blockAds}), "bypass"],
+  ["disabled", S, off, "off"]
+]) {
+  const previous = M.llmFirewallStatus(saved, T, true, false, false, "VPN", null, trEn)
+  const root = {saved, st: T, llmWatch: true, llmFirewallView: previous, tr: trEn, loadedFile() {}, poll() {}}
+  loadStatus(root, M, () => JSON.stringify(next))
+  assert.strictEqual(root.llmFirewallView?.kind ?? null, expected, name)
+}
+
 assert.strictEqual(M.llmFirewallChangeNotify(null, {last_change_id: 5, last_change: "settings: retention_days"}, trEn), null);
 assert.ok(M.llmFirewallChangeNotify(5, {last_change_id: 6, last_change: "settings: retention_days"}, trEn).includes("retention_days"));
 assert.strictEqual(M.llmFirewallChangeNotify(6, {last_change_id: 6, last_change: "x"}, trEn), null);

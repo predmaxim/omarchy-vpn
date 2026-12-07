@@ -21,13 +21,7 @@ Panel {
 
   readonly property var tr: I18n.translator(I18n.textLanguage(function(name) { return Quickshell.env(name) }))
   readonly property var llmService: root.bar && root.bar.shell ? root.bar.shell.serviceFor("predmaxim.vpn") : null
-  readonly property var llmFirewallView: {
-    var view = root.llmService ? root.llmService.llmFirewallView : null
-    // Снимок службы может относиться к прежнему положению тумблера или режиму отказа.
-    if (!vpn.saved.llmFirewall || !view || view.kind === "off") return null
-    var previousMode = vpn.saved.llmFirewallFailOpen ? "blocked" : "bypass"
-    return view.kind === previousMode ? null : view
-  }
+  readonly property var llmFirewallView: vpn.saved.llmFirewall && root.llmService ? root.llmService.llmFirewallView : null
   // The window's text: the theme's. barForeground (the icon's) follows the
   // wallpaper on a transparent bar (dark on a light one) while the window stays dark.
   readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
@@ -52,7 +46,8 @@ Panel {
   readonly property int addRow: vpn.saved.subscriptions.length
   // Rules page rows for the keyboard, in screen order; cursor indexes them there.
   readonly property var ruleRows: Model.settingsRows(vpn.saved)
-  readonly property int settingsInset: Style.spacing.rowPaddingX + Style.font.iconLarge
+  readonly property int blockIcon: Math.round(Style.font.iconLarge * 1.6)
+  readonly property int settingsInset: Style.spacing.rowPaddingX + root.blockIcon
   onRuleRowsChanged: if (root.tab === "rules" && root.cursor >= root.ruleRows.length) root.cursor = root.ruleRows.length - 1
   signal focusFieldRequested(string list)
   function ruleAt(kind, list, value) {
@@ -590,6 +585,8 @@ Panel {
 
         Text {
           x: Style.spacing.rowPaddingX
+          width: root.blockIcon
+          horizontalAlignment: Text.AlignHCenter
           anchors.verticalCenter: parent.verticalCenter
           text: settingsBlock.info.icon
           color: root.fg

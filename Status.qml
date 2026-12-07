@@ -129,12 +129,17 @@ Item {
     onFileChanged: reload()
     onLoaded: {
       var parsed = Model.parseState(text())
+      var prev = root.saved
       root.saved = parsed.state
       root.broken = parsed.broken
       root.missing = false
       root.loaded = true
-      if (root.llmWatch && !root.saved.llmFirewall)
-        root.llmFirewallView = Model.llmFirewallStatus(root.saved, root.st, false, root.quiet, false, "", null, root.tr)
+      if (root.llmWatch) {
+        if (!root.saved.llmFirewall)
+          root.llmFirewallView = Model.llmFirewallStatus(root.saved, root.st, false, root.quiet, false, "", null, root.tr)
+        else if (prev.llmFirewall !== root.saved.llmFirewall || prev.llmFirewallFailOpen !== root.saved.llmFirewallFailOpen)
+          root.llmFirewallView = null
+      }
       root.loadedFile()
       root.poll()
       if (!root.llmWatch) root.checkGuard()
