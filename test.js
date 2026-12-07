@@ -6,7 +6,8 @@ const M = new Function(src + `; return { defaults, load, randomSecret, clone, pa
   decodeTitle, splitResponse, urlSubscription, linksSubscription, addSubscription, removeSubscription, useSubscription,
   setEnabled, normalizeDomain, addDomain, removeDomain, normalizeAddress, addAddress, removeAddress, sectionEntries, addRule, inUse, buildConfig, files, writerEnv, WRITE_SCRIPT, status, view, isError,
   isConnecting, glyph, tooltip, retryDelay, TEST_URL, parseState,
-  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify }`)()
+  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify,
+  SETTINGS_BLOCKS, settingsRows, blockSummary, rowDimmed }`)()
 
 // state.json: broken or partial files fall back to defaults field by field
 assert.deepStrictEqual(M.load("{broken"), M.defaults(""))
@@ -249,8 +250,46 @@ assert.strictEqual(M.tooltip({ kind: "on", name: "A", server: "A", delay: 45 }, 
 // retries
 assert.deepStrictEqual([0, 1, 2, 3, 9].map(M.retryDelay), [5000, 15000, 60000, 300000, 300000])
 
+const I = new Function(fs.readFileSync(__dirname + "/I18n.js", "utf8").replace(".pragma library", "") + "; return { TABLES, translator }")()
+assert.deepStrictEqual(M.SETTINGS_BLOCKS.map(b => b.key), ["route", "subs", "proxy", "direct", "llm"])
+const rows = M.settingsRows(M.patch(cs, {llmFirewall: true}))
+assert.deepStrictEqual(rows.slice(0, 3).map(r => r.kind), ["country", "ads", "auto"])
+assert.deepStrictEqual(rows.slice(-4).map(r => r.kind), ["llm_enabled", "llm_mode", "llm_ui", "llm_agents"])
+const withDom = M.settingsRows(M.addDomain(cs, "proxyDomains", "example.test").state)
+const proxyField = withDom.findIndex(r => r.kind === "field" && r.list === "proxyDomains")
+const directField = withDom.findIndex(r => r.kind === "field" && r.list === "directDomains")
+assert.ok(proxyField >= 0 && directField > proxyField)
+assert.ok(withDom.slice(proxyField + 1, directField).some(r =>
+  r.kind === "domain" && r.list === "proxyDomains" && r.value === "example.test" && r.block === "proxy"))
+assert.strictEqual(M.rowDimmed({kind: "llm_mode"}, M.patch(cs, {llmFirewall: false})), true)
+assert.strictEqual(M.rowDimmed({kind: "llm_mode"}, M.patch(cs, {llmFirewall: true})), false)
+assert.strictEqual(M.blockSummary("llm", cs, {kind: "ok", text: "работает"}, s => s), "работает")
+assert.ok(M.blockSummary("proxy", cs, null, s => s).length > 0)
+
+const trRu = I.translator("ru")
+const summarize = (key, fields) => M.blockSummary(key, M.patch(cs, fields), null, trRu)
+assert.strictEqual(summarize("route", {country: "ru", blockAds: true}), "Сайты России — напрямую, реклама блокируется")
+assert.strictEqual(summarize("route", {country: "", blockAds: false}), "Страна не выбрана, реклама не блокируется")
+assert.strictEqual(summarize("subs", {autoSwitch: true}), "При сбое переключается на рабочую подписку")
+assert.strictEqual(summarize("subs", {autoSwitch: false}), "Подписка меняется только вручную")
+assert.strictEqual(summarize("proxy", {proxyDomains: ["a.test", "b.test"], vpnAddresses: ["192.0.2.0/24"]}), "2 домена и 1 сеть")
+assert.strictEqual(summarize("proxy", {proxyDomains: [], vpnAddresses: []}), "Пусто")
+assert.strictEqual(summarize("direct", {directDomains: ["a.test"]}), "1 домен")
+assert.strictEqual(summarize("direct", {directDomains: Array.from({length: 11}, (_, i) => i + ".test")}), "11 доменов")
+assert.strictEqual(summarize("llm", {llmFirewall: false}), "Выключен — трафик агентов идёт мимо шлюза")
+assert.strictEqual(summarize("llm", {llmFirewall: true}), "…")
+for (const kind of ["llm_enabled", "llm_mode", "llm_ui", "llm_agents"]) {
+  assert.strictEqual(M.rowDimmed({kind}, M.patch(cs, {llmFirewall: false})), kind === "llm_mode" || kind === "llm_ui")
+  assert.strictEqual(M.rowDimmed({kind}, M.patch(cs, {llmFirewall: true})), false)
+}
+
+const panelQml = fs.readFileSync(__dirname + "/Panel.qml", "utf8")
+const rulesPage = panelQml.slice(panelQml.indexOf("id: rulesTab"))
+const drawn = [...rulesPage.matchAll(/\bblock: "(\w+)"|\bkey: "(\w+(?::\w+)?)"/g)].map(m => m[1] ? "#" + m[1] : m[2])
+assert.deepStrictEqual(drawn, [].concat(...M.SETTINGS_BLOCKS.map(b => ["#" + b.key].concat(b.rows))))
+for (const b of M.SETTINGS_BLOCKS) assert.ok(Object.prototype.hasOwnProperty.call(I.TABLES.ru, b.title), b.title)
+
 // Every tr() in the QML and Model.js has a Russian line
-const I = new Function(fs.readFileSync(__dirname + "/I18n.js", "utf8").replace(".pragma library", "") + "; return { TABLES }")()
 for (const f of ["Panel.qml", "Status.qml", "Service.qml", "Model.js"]) {
   if (!fs.existsSync(__dirname + "/" + f)) continue
   for (const m of fs.readFileSync(__dirname + "/" + f, "utf8").matchAll(/\btr\("((?:[^"\\]|\\.)*)"/g))

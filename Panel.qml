@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "I18n.js" as I18n
@@ -20,10 +21,16 @@ Panel {
 
   readonly property var tr: I18n.translator(I18n.textLanguage(function(name) { return Quickshell.env(name) }))
   readonly property var llmService: root.bar && root.bar.shell ? root.bar.shell.serviceFor("predmaxim.vpn") : null
-  readonly property var llmFirewallView: root.llmService ? root.llmService.llmFirewallView : null
+  readonly property var llmFirewallView: {
+    var view = root.llmService ? root.llmService.llmFirewallView : null
+    // Снимок службы может относиться к прежнему положению тумблера или режиму отказа.
+    if (!vpn.saved.llmFirewall || !view || view.kind === "off") return null
+    var previousMode = vpn.saved.llmFirewallFailOpen ? "blocked" : "bypass"
+    return view.kind === previousMode ? null : view
+  }
   // The window's text: the theme's. barForeground (the icon's) follows the
   // wallpaper on a transparent bar (dark on a light one) while the window stays dark.
-  readonly property color fg: root.bar ? root.bar.foreground : Color.foreground
+  readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
   readonly property color muted: Qt.darker(root.fg, 1.4)
   readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
   // The globe (bar and window header) is orange between states, as
@@ -44,14 +51,8 @@ Panel {
   property int addCol: 0
   readonly property int addRow: vpn.saved.subscriptions.length
   // Rules page rows for the keyboard, in screen order; cursor indexes them there.
-  readonly property var ruleRows: {
-    var rows = [{ kind: "country" }, { kind: "ads" }, { kind: "auto" }]
-    ;["proxyDomains", "directDomains"].forEach(function(list) {
-      rows.push({ kind: "field", list: list })
-      Model.sectionEntries(vpn.saved, list).forEach(function(e) { rows.push({ kind: "domain", list: e.list, value: e.value }) })
-    })
-    return rows
-  }
+  readonly property var ruleRows: Model.settingsRows(vpn.saved)
+  readonly property int settingsInset: Style.spacing.rowPaddingX + Style.font.iconLarge
   onRuleRowsChanged: if (root.tab === "rules" && root.cursor >= root.ruleRows.length) root.cursor = root.ruleRows.length - 1
   signal focusFieldRequested(string list)
   function ruleAt(kind, list, value) {
@@ -251,22 +252,37 @@ Panel {
   }
   // ←/→ on a rules row changes its value; Enter does that too, focuses the
   // field, or deletes the domain.
-  function ruleChange() {
+  function ruleChange(dx) {
     var r = root.ruleRows[root.cursor]
-    if (!r) return
+    if (!r || Model.rowDimmed(r, vpn.saved)) return
     if (r.kind === "country") {
       var next = vpn.saved.country ? "" : "ru"
       root.commit(function(s) { return Model.patch(s, { country: next }) }, true, null)
     }
     else if (r.kind === "ads") root.commit(function(s) { return Model.patch(s, { blockAds: !s.blockAds }) }, true, null)
     else if (r.kind === "auto") root.commit(function(s) { return Model.patch(s, { autoSwitch: !s.autoSwitch }) }, true, null)
+    else if (r.kind === "llm_enabled") root.toggleLlmFirewall()
+    else if (r.kind === "llm_mode") root.setLlmMode(dx ? dx < 0 : !vpn.saved.llmFirewallFailOpen)
   }
   function ruleActivate() {
     var r = root.ruleRows[root.cursor]
     if (!r) return
     if (r.kind === "field") root.focusFieldRequested(r.list)
     else if (r.kind === "domain") root.removeDomain(r.list, r.value)
+    else if (r.kind === "llm_ui") root.openLlmInterface()
     else root.ruleChange()
+  }
+  function toggleLlmFirewall() {
+    if (!vpn.apiUp || root.busy) return
+    root.commit(function(s) { return Model.patch(s, {llmFirewall: !s.llmFirewall}) }, true, null)
+  }
+  function setLlmMode(failOpen) {
+    if (!vpn.apiUp || root.busy || !vpn.saved.llmFirewall || vpn.saved.llmFirewallFailOpen === failOpen) return
+    root.commit(function(s) { return Model.patch(s, {llmFirewallFailOpen: failOpen}) }, true, null)
+  }
+  function openLlmInterface() {
+    if (vpn.apiUp && !root.busy && vpn.saved.llmFirewall)
+      Quickshell.execDetached(["xdg-open", "http://127.0.0.1:47081/"])
   }
   // Keep the rules row under the cursor in view (the page scrolls past 440).
   function showRuleRow(item) {
@@ -551,6 +567,193 @@ Panel {
     }
   }
 
+  component SettingsBlock: BorderSurface {
+    id: settingsBlock
+    required property string block
+    readonly property var info: Model.SETTINGS_BLOCKS.find(function(b) { return b.key === settingsBlock.block })
+    default property alias rows: blockRows.data
+    width: parent.width
+    height: blockContent.implicitHeight + Style.spacing.sm * 2
+    color: Style.normalFillFor(root.fg, Commons.Color.accent)
+    borderSpec: Border.controlSpec("normal", root.fg, Commons.Color.accent)
+    radius: Style.cornerRadius
+
+    Column {
+      id: blockContent
+      x: Style.spacing.sm
+      y: Style.spacing.sm
+      width: parent.width - Style.spacing.sm * 2
+
+      Item {
+        width: parent.width
+        height: blockHeading.implicitHeight + Style.spacing.lg * 2
+
+        Text {
+          x: Style.spacing.rowPaddingX
+          anchors.verticalCenter: parent.verticalCenter
+          text: settingsBlock.info.icon
+          color: root.fg
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.iconLarge
+        }
+
+        Column {
+          id: blockHeading
+          x: root.settingsInset
+          width: parent.width - x - Style.spacing.rowPaddingX
+          anchors.verticalCenter: parent.verticalCenter
+
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: root.tr(settingsBlock.info.title)
+            color: root.fg
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.heading
+            font.bold: true
+            elide: Text.ElideRight
+          }
+
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: Model.blockSummary(settingsBlock.block, vpn.saved, root.llmFirewallView, root.tr)
+            color: root.muted
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+          }
+        }
+      }
+
+      Column {
+        id: blockRows
+        width: parent.width
+      }
+    }
+  }
+
+  component SettingRow: CursorSurface {
+    id: settingRow
+    required property string key
+    readonly property string kind: key.split(":")[0]
+    property string entryList: key.split(":")[1] || ""
+    property string entryValue: ""
+    readonly property bool dimmed: Model.rowDimmed(settingRow, vpn.saved)
+    property string label: ""
+    property string badge: ""
+    property var activate: null
+    default property alias control: rowControls.data
+    width: parent.width
+    height: Math.max(Style.spacing.controlHeight, rowLabels.implicitHeight, rowControls.implicitHeight) + Style.spacing.xs * 2
+    foreground: root.fg
+    hasCursor: root.ruleAt(kind, entryList || undefined, entryValue || undefined)
+    onHasCursorChanged: if (hasCursor) root.showRuleRow(this)
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: !!settingRow.activate && !settingRow.dimmed
+      cursorShape: Qt.PointingHandCursor
+      onClicked: settingRow.activate()
+    }
+
+    Row {
+      id: rowLabels
+      anchors.left: parent.left
+      anchors.leftMargin: root.settingsInset
+      anchors.right: rowControls.left
+      anchors.rightMargin: settingRow.label === "" ? 0 : Style.spacing.controlGap
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.spacing.xs
+      opacity: settingRow.dimmed ? 0.4 : 1
+
+      Text {
+        visible: text !== ""
+        width: Math.min(implicitWidth, Math.max(0, rowLabels.width - (vpnBadge.visible ? vpnBadge.width + rowLabels.spacing : 0)))
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: settingRow.label
+        color: root.fg
+        font.family: root.fontFamily
+        font.pixelSize: settingRow.kind === "domain" ? Style.font.body : Style.font.heading
+        wrapMode: settingRow.kind === "domain" ? Text.NoWrap : Text.WordWrap
+        elide: Text.ElideRight
+      }
+
+      BorderSurface {
+        id: vpnBadge
+        visible: settingRow.badge !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        width: badgeText.implicitWidth + Style.spacing.sm * 2
+        height: badgeText.implicitHeight + Style.spacing.xs * 2
+        color: "transparent"
+        borderSpec: Border.controlSpec("normal", Commons.Color.warning, Commons.Color.accent)
+        radius: Style.cornerRadius
+
+        Text {
+          id: badgeText
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: settingRow.badge
+          color: Commons.Color.warning
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+
+    Row {
+      id: rowControls
+      anchors.right: parent.right
+      anchors.rightMargin: Style.spacing.rowPaddingX
+      anchors.verticalCenter: parent.verticalCenter
+      opacity: settingRow.dimmed ? 0.4 : 1
+    }
+  }
+
+  component DomainField: SettingRow {
+    id: domainField
+    property string placeholder: ""
+    hasCursor: root.ruleAt("field", entryList) && !field.activeFocus
+
+    TextField {
+      id: field
+      width: domainField.width - root.settingsInset - Style.spacing.rowPaddingX
+      placeholderText: domainField.placeholder
+      foreground: root.fg
+      font.family: root.fontFamily
+      onAccepted: if (root.addDomain(domainField.entryList, text)) text = ""
+      onActiveFocusChanged: if (activeFocus) root.editor = this; else if (root.editor === this) root.editor = null
+      Connections {
+        target: root
+        function onFocusFieldRequested(list) { if (list === domainField.entryList) field.forceActiveFocus() }
+      }
+    }
+  }
+
+  component DomainRows: Repeater {
+    required property string key
+    model: Model.sectionEntries(vpn.saved, key.split(":")[1])
+    delegate: SettingRow {
+      id: domainRow
+      required property var modelData
+      key: "domain"
+      entryList: modelData.list
+      entryValue: modelData.value
+      label: entryValue
+      badge: entryList === "vpnAddresses" ? root.tr("only VPN") : ""
+
+      Button {
+        iconText: "\u{F0156}"
+        iconSize: Style.font.body
+        tooltipText: root.tr("Delete")
+        foreground: root.fg
+        fontFamily: root.fontFamily
+        onClicked: root.removeDomain(domainRow.entryList, domainRow.entryValue)
+      }
+    }
+  }
+
   // A panel under the bar icon, like the stock Wi-Fi and audio ones: a click
   // outside or Esc closes it.
   KeyboardPanel {
@@ -581,7 +784,7 @@ Panel {
         if (dx) {
           if (root.cursor === -2) root.headCol = Math.max(root.statusText ? -1 : 0, Math.min(root.tab === "subs" ? 1 : 0, root.headCol + dx))
           else if (root.tab === "subs" && root.cursor === root.addRow) root.addCol = Math.max(0, Math.min(1, root.addCol + dx))
-          else if (root.tab === "rules" && root.cursor >= 0) root.ruleChange()
+          else if (root.tab === "rules" && root.cursor >= 0) root.ruleChange(dx)
           else if (sub && sub.locations) root.setLocation(sub.id, Model.nextLocation(sub, dx))
         }
         else {
@@ -871,197 +1074,149 @@ Panel {
           clip: true
           boundsBehavior: Flickable.StopAtBounds
 
+          QQC.ScrollBar.vertical: QQC.ScrollBar {}
+
           Column {
             id: rulesColumn
             width: rulesTab.width
-            spacing: Style.space(14)
+            spacing: Style.spacing.rowGap
 
-            CursorSurface {
-              width: parent.width
-              height: country.implicitHeight
-              foreground: root.fg
-              hasCursor: root.ruleAt("country")
-              onHasCursorChanged: if (hasCursor) root.showRuleRow(this)
-              Text {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.tr("Direct: country")
-                color: root.fg
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.body
+            SettingsBlock {
+              block: "route"
+
+              SettingRow {
+                id: countryRow
+                key: "country"
+                label: root.tr("Direct: country")
+
+                Dropdown {
+                  id: country
+                  width: Math.min(Style.spacing.dropdownWidth, countryRow.width / 2)
+                  showLabel: false
+                  options: [{ value: "ru", label: root.tr("Russia") }, { value: "none", label: root.tr("Don't use") }]
+                  value: vpn.saved.country || "none"
+                  foreground: root.fg
+                  fontFamily: root.fontFamily
+                  onChanged: function(value) {
+                    var next = value === "none" ? "" : value
+                    if (next !== vpn.saved.country) root.commit(function(s) { return Model.patch(s, { country: next }) }, true, null)
+                  }
+                }
               }
-              Dropdown {
-                id: country
-                anchors.right: parent.right
-                width: Style.spacing.dropdownWidth
-                showLabel: false
-                options: [{ value: "ru", label: root.tr("Russia") }, { value: "none", label: root.tr("Don't use") }]
-                value: vpn.saved.country || "none"
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                onChanged: function(value) {
-                  var next = value === "none" ? "" : value
-                  if (next !== vpn.saved.country) root.commit(function(s) { return Model.patch(s, { country: next }) }, true, null)
+
+              SettingRow {
+                key: "ads"
+                label: root.tr("Block ads")
+
+                ToggleSwitch {
+                  checked: vpn.saved.blockAds
+                  foreground: root.fg
+                  onToggled: root.commit(function(s) { return Model.patch(s, { blockAds: !s.blockAds }) }, true, null)
                 }
               }
             }
 
-            CursorSurface {
-              width: parent.width
-              height: ads.implicitHeight
-              foreground: root.fg
-              hasCursor: root.ruleAt("ads")
-              onHasCursorChanged: if (hasCursor) root.showRuleRow(this)
-              Text {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.tr("Block ads")
-                color: root.fg
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.body
-              }
-              ToggleSwitch {
-                id: ads
-                anchors.right: parent.right
-                checked: vpn.saved.blockAds
-                foreground: root.fg
-                onToggled: root.commit(function(s) { return Model.patch(s, { blockAds: !s.blockAds }) }, true, null)
+            SettingsBlock {
+              block: "subs"
+
+              SettingRow {
+                key: "auto"
+                label: root.tr("Switch to a working subscription")
+
+                ToggleSwitch {
+                  checked: vpn.saved.autoSwitch
+                  foreground: root.fg
+                  onToggled: root.commit(function(s) { return Model.patch(s, { autoSwitch: !s.autoSwitch }) }, true, null)
+                }
               }
             }
 
-            CursorSurface {
-              width: parent.width
-              height: autoSwitch.implicitHeight
-              foreground: root.fg
-              hasCursor: root.ruleAt("auto")
-              onHasCursorChanged: if (hasCursor) root.showRuleRow(this)
+            SettingsBlock {
+              block: "proxy"
+
+              DomainField {
+                key: "field:proxyDomains"
+                placeholder: root.tr("Domain, IP or network…")
+              }
+
               Text {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.tr("Switch to a working subscription")
-                color: root.fg
+                x: root.settingsInset
+                width: parent.width - x - Style.spacing.rowPaddingX
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: root.tr("A domain's DNS goes through the VPN too. IPs and networks are only reachable through the VPN: while it is down, they are cut off.")
+                color: root.muted
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.body
               }
-              ToggleSwitch {
-                id: autoSwitch
-                anchors.right: parent.right
-                checked: vpn.saved.autoSwitch
-                foreground: root.fg
-                onToggled: root.commit(function(s) { return Model.patch(s, { autoSwitch: !s.autoSwitch }) }, true, null)
-              }
+
+              DomainRows { key: "list:proxyDomains" }
             }
 
-            PanelSeparator { foreground: root.fg }
+            SettingsBlock {
+              block: "direct"
 
-            // Two rule sections: caption, a borderless field (Enter adds), entries with ✕.
-            Repeater {
-              model: [{ list: "proxyDomains", title: root.tr("ALWAYS THROUGH VPN"), placeholder: root.tr("Domain, IP or network…"),
-                        hint: root.tr("A domain's DNS goes through the VPN too. An IP or a network (160.79.104.0/23) is never reached past the VPN: while it is down, it is cut off.") },
-                      { list: "directDomains", title: root.tr("ALWAYS DIRECT"), placeholder: root.tr("Domain…") }]
-              delegate: Column {
-                id: domains
-                required property var modelData
-                width: rulesColumn.width
-                spacing: Style.spacing.xs
+              DomainField {
+                key: "field:directDomains"
+                placeholder: root.tr("Domain…")
+              }
+
+              DomainRows { key: "list:directDomains" }
+            }
+
+            SettingsBlock {
+              block: "llm"
+
+              SettingRow {
+                key: "llm_enabled"
+                label: root.tr("Intercept agent traffic")
+
+                ToggleSwitch {
+                  checked: vpn.saved.llmFirewall
+                  foreground: root.fg
+                  onToggled: root.toggleLlmFirewall()
+                }
+              }
+
+              SettingRow {
+                id: modeRow
+                key: "llm_mode"
+                label: root.tr("When the gateway fails")
+
+                ButtonGroup {
+                  enabled: !modeRow.dimmed
+                  focusable: false
+                  options: [{ value: "open", label: root.tr("Let through") }, { value: "closed", label: root.tr("Cut off") }]
+                  value: vpn.saved.llmFirewallFailOpen ? "open" : "closed"
+                  foreground: root.fg
+                  fontFamily: root.fontFamily
+                  onChanged: function(value) { root.setLlmMode(value === "open") }
+                }
+              }
+
+              SettingRow {
+                key: "llm_ui"
+                label: root.tr("Open interface")
+                activate: root.openLlmInterface
 
                 Text {
-                  text: domains.modelData.title
-                  color: root.muted
+                  text: "›"
+                  color: Commons.Color.accent
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  font.bold: true
-                  font.letterSpacing: 1.2
+                  font.pixelSize: Style.font.heading
                 }
+              }
+
+              SettingRow {
+                key: "llm_agents"
+                label: root.tr("Agents")
 
                 Text {
-                  visible: !!domains.modelData.hint
-                  width: domains.width
-                  wrapMode: Text.WordWrap
-                  text: domains.modelData.hint || ""
+                  textFormat: Text.PlainText
+                  text: vpn.saved.llmFirewallAgents.join(", ")
                   color: root.muted
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-
-                CursorSurface {
-                  width: domains.width
-                  height: field.height
-                  foreground: root.fg
-                  hasCursor: root.ruleAt("field", domains.modelData.list) && !field.activeFocus
-                  onHasCursorChanged: if (hasCursor) root.showRuleRow(this)
-
-                TextField {
-                  id: field
-                  width: domains.width
-                  height: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
-                  leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
-                  background: null
-                  placeholderText: domains.modelData.placeholder
-                  placeholderTextColor: Util.alpha(root.fg, 0.58)
-                  foreground: root.fg
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body
-                  onAccepted: if (root.addDomain(domains.modelData.list, text)) text = ""
-                  onActiveFocusChanged: if (activeFocus) root.editor = this; else if (root.editor === this) root.editor = null
-                  Connections {
-                    target: root
-                    function onFocusFieldRequested(list) { if (list === domains.modelData.list) field.forceActiveFocus() }
-                  }
-                }
-                }
-
-                // A list of its own scroll height, so new domains don't stretch the panel.
-                ListView {
-                  id: domainList
-                  width: domains.width
-                  height: Math.min(contentHeight, Style.space(140))
-                  clip: true
-                  boundsBehavior: Flickable.StopAtBounds
-                  model: Model.sectionEntries(vpn.saved, domains.modelData.list)
-                  QQC.ScrollBar.vertical: QQC.ScrollBar { policy: domainList.contentHeight > domainList.height ? QQC.ScrollBar.AlwaysOn : QQC.ScrollBar.AlwaysOff }
-                  delegate: CursorSurface {
-                    id: domainRow
-                    required property var modelData
-                    required property int index
-                    foreground: root.fg
-                    hasCursor: root.ruleAt("domain", modelData.list, modelData.value)
-                    onHasCursorChanged: if (hasCursor) { domainList.positionViewAtIndex(index, ListView.Contain); root.showRuleRow(this) }
-                    width: domainList.width
-                    height: Math.max(Style.space(32), domainText.implicitHeight + Style.spacing.xs * 2)
-                    Text {
-                      id: domainText
-                      anchors.left: parent.left
-                      anchors.verticalCenter: parent.verticalCenter
-                      text: domainRow.modelData.value
-                      color: root.fg
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.body
-                    }
-                    // An address is held by the guard too: cut off while the VPN is down.
-                    Text {
-                      visible: domainRow.modelData.list === "vpnAddresses"
-                      anchors.right: removeButton.left
-                      anchors.rightMargin: Style.space(12)
-                      anchors.verticalCenter: parent.verticalCenter
-                      text: root.tr("only VPN")
-                      color: root.muted
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
-                    }
-                    Button {
-                      id: removeButton
-                      anchors.right: parent.right
-                      anchors.rightMargin: Style.space(12)
-                      anchors.verticalCenter: parent.verticalCenter
-                      iconText: "\u{F0156}"
-                      iconSize: Style.font.body
-                      tooltipText: root.tr("Delete")
-                      foreground: root.fg
-                      fontFamily: root.fontFamily
-                      onClicked: root.removeDomain(domainRow.modelData.list, domainRow.modelData.value)
-                    }
-                  }
                 }
               }
             }

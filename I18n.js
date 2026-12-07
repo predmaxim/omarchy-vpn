@@ -40,10 +40,20 @@ var TABLES = {
     "Not a domain: %1": "Не домен: %1", "Domain…": "Домен…", "Direct: country": "Напрямую: страна",
     "Russia": "Россия", "Don't use": "Не использовать", "Block ads": "Блокировать рекламу",
     "Switch to a working subscription": "Переключаться на рабочую подписку",
-    "ALWAYS THROUGH VPN": "ВСЕГДА ЧЕРЕЗ VPN", "ALWAYS DIRECT": "ВСЕГДА НАПРЯМУЮ",
+    "Route": "Маршрут", "Always through VPN": "Всегда через VPN", "Always direct": "Всегда напрямую",
+    "Russian sites go direct": "Сайты России — напрямую", "No country selected": "Страна не выбрана",
+    "ads are blocked": "реклама блокируется", "ads are not blocked": "реклама не блокируется",
+    "Switches to a working subscription on failure": "При сбое переключается на рабочую подписку",
+    "Subscription changes only manually": "Подписка меняется только вручную",
+    "%1 domain": "%1 домен", "%1 domains": ["%1 домен", "%1 домена", "%1 доменов"],
+    "%1 network": "%1 сеть", "%1 networks": ["%1 сеть", "%1 сети", "%1 сетей"],
+    "%1 and %2": "%1 и %2", "Empty": "Пусто",
+    "LLM firewall": "LLM-файрвол", "Intercept agent traffic": "Перехватывать трафик агентов",
+    "When the gateway fails": "При сбое шлюза", "Let through": "Пропускать", "Cut off": "Обрывать",
+    "Open interface": "Открыть интерфейс", "Agents": "Агенты",
     "Domain, IP or network…": "Домен, IP или сеть…", "only VPN": "только VPN",
-    "A domain's DNS goes through the VPN too. An IP or a network (160.79.104.0/23) is never reached past the VPN: while it is down, it is cut off.":
-      "DNS доменов — тоже через VPN. IP и сети (160.79.104.0/23) — только через VPN: пока он лежит, они недоступны.",
+    "A domain's DNS goes through the VPN too. IPs and networks are only reachable through the VPN: while it is down, they are cut off.":
+      "DNS доменов — тоже через VPN. IP и сети — только через VPN: пока он лежит, они недоступны.",
     "Not a domain, an IP or a network: %1": "Не домен, не IP и не сеть: %1",
     "A private network never goes through the VPN: %1": "Частная сеть через VPN не идёт: %1",
     "An IP or a network goes to ALWAYS THROUGH VPN": "IP и сети — в «ВСЕГДА ЧЕРЕЗ VPN»",
@@ -73,6 +83,10 @@ function translator(lang) {
   var table = TABLES[lang] || {}
   return function(text) {
     var out = Object.prototype.hasOwnProperty.call(table, text) ? table[text] : text
+    if (Array.isArray(out)) {
+      var n = Math.abs(Number(arguments[1])) % 100, d = n % 10
+      out = out[d === 1 && n !== 11 ? 0 : d >= 2 && d <= 4 && (n < 12 || n > 14) ? 1 : 2]
+    }
     for (var i = 1; i < arguments.length; i++) out = out.split("%" + i).join(String(arguments[i]))
     return out
   }

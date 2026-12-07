@@ -390,6 +390,58 @@ function sectionEntries(state, section) {
   }))
 }
 
+var SETTINGS_BLOCKS = [
+  { key: "route", icon: "󰑪", title: "Route", rows: ["country", "ads"] },
+  { key: "subs", icon: "󰉹", title: "Subscriptions", rows: ["auto"] },
+  { key: "proxy", icon: "󰌾", title: "Always through VPN", rows: ["field:proxyDomains", "list:proxyDomains"] },
+  { key: "direct", icon: "󰇧", title: "Always direct", rows: ["field:directDomains", "list:directDomains"] },
+  { key: "llm", icon: "󰕥", title: "LLM firewall", rows: ["llm_enabled", "llm_mode", "llm_ui", "llm_agents"] }
+]
+
+function settingsRows(state) {
+  var rows = []
+  SETTINGS_BLOCKS.forEach(function(block) {
+    block.rows.forEach(function(key) {
+      var parts = key.split(":")
+      if (parts[0] === "list") {
+        sectionEntries(state, parts[1]).forEach(function(entry) {
+          rows.push({ kind: "domain", list: entry.list, value: entry.value, block: block.key })
+        })
+      } else {
+        var row = { kind: parts[0], block: block.key }
+        if (parts[1]) row.list = parts[1]
+        rows.push(row)
+      }
+    })
+  })
+  return rows
+}
+
+function blockSummary(key, state, status, tr) {
+  if (key === "route") {
+    var country = state.country === "ru" ? tr("Russian sites go direct") : tr("No country selected")
+    var ads = state.blockAds ? tr("ads are blocked") : tr("ads are not blocked")
+    return country + ", " + ads
+  }
+  if (key === "subs")
+    return state.autoSwitch ? tr("Switches to a working subscription on failure") : tr("Subscription changes only manually")
+  if (key === "llm") {
+    if (status) return status.text
+    return state.llmFirewall ? "…" : tr("Off — agent traffic bypasses the gateway")
+  }
+  var domains = key === "proxy" ? state.proxyDomains.length : state.directDomains.length
+  var networks = key === "proxy" ? state.vpnAddresses.length : 0
+  var counts = []
+  if (domains) counts.push(domains === 1 ? tr("%1 domain", domains) : tr("%1 domains", domains))
+  if (networks) counts.push(networks === 1 ? tr("%1 network", networks) : tr("%1 networks", networks))
+  if (counts.length === 2) return tr("%1 and %2", counts[0], counts[1])
+  return counts[0] || tr("Empty")
+}
+
+function rowDimmed(row, state) {
+  return !state.llmFirewall && (row.kind === "llm_mode" || row.kind === "llm_ui")
+}
+
 // A section's field: "always through VPN" takes a domain, an IP or a network.
 function addRule(state, section, text) {
   if (section === "proxyDomains" && !normalizeDomain(text) && normalizeAddress(text)) return addAddress(state, text)
