@@ -469,6 +469,29 @@ for (const [name, saved, next, expected] of [
   assert.strictEqual(root.llmFirewallView?.kind ?? null, expected, name)
 }
 
+// Опрос выключенного файрвола не запускает запросы или проверку службы.
+{
+  const pollStatus = new Function("root", "Model", "llmServiceCheck", statusQml.match(/^  function poll\(\) \{\n([\s\S]*?)^  \}/m)[1])
+  const requests = []
+  const serviceCheck = { running: false }
+  const monitor = {
+    loaded: true, saved: off, llmWatch: true, llmPollSeq: 0, tr: trEn,
+    call(method, path, body, done) { requests.push(path); done(true, {}) },
+    loadedFile() {},
+    poll() { pollStatus(this, M, serviceCheck) }
+  }
+  monitor.poll()
+  assert.deepStrictEqual([requests, serviceCheck.running], [[], false], "disabled firewall monitor")
+
+  loadStatus(monitor, M, () => JSON.stringify(S))
+  assert.deepStrictEqual([requests.splice(0), serviceCheck.running], [["/configs", "/proxies"], true], "re-enabled firewall monitor")
+
+  const widget = { ...monitor, saved: off, llmWatch: false, llmPoll: null, polled() {} }
+  serviceCheck.running = false
+  widget.poll()
+  assert.deepStrictEqual([requests, serviceCheck.running], [["/configs", "/proxies", "/providers/proxies"], false], "regular VPN widget")
+}
+
 assert.strictEqual(M.llmFirewallChangeNotify(null, {last_change_id: 5, last_change: "settings: retention_days"}, trEn), null);
 assert.ok(M.llmFirewallChangeNotify(5, {last_change_id: 6, last_change: "settings: retention_days"}, trEn).includes("retention_days"));
 assert.strictEqual(M.llmFirewallChangeNotify(6, {last_change_id: 6, last_change: "x"}, trEn), null);

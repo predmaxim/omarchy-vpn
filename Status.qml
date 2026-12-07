@@ -56,6 +56,7 @@ Item {
   }
 
   function poll() {
+    if (root.llmWatch && !root.saved.llmFirewall) return
     if (!root.loaded || !root.saved.secret || root.llmPoll) return
     var saved = root.saved
     var seq = root.llmWatch ? ++root.llmPollSeq : 0
