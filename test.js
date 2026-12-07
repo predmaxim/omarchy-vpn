@@ -366,6 +366,32 @@ assert.strictEqual(M.addAddress(va, " 160.79.104.0/23").error, "exists")
 assert.deepStrictEqual(M.removeAddress(va, "160.79.104.0/23").vpnAddresses, [])
 // rules: the list first, before xray and directApps; IPv6 as IP-CIDR6; no DNS lookup
 const vx = M.addAddress(M.addAddress(xs, "160.79.104.0/23").state, "2607:6bc0::/48").state
+// При выключенном файрволе схема конфига и группы остаются прежними.
+const before = M.buildConfig(cs)
+assert.ok(!("proxies" in before))
+assert.deepStrictEqual(Object.keys(before),
+  ["mode", "log-level", "ipv6", "external-controller", "secret", "profile", "dns", "sniffer", "tun", "proxy-providers", "proxy-groups", "rules"])
+assert.strictEqual(before["proxy-groups"].length, 3)
+// В режиме пропуска резервный выход — VPN.
+const c = M.buildConfig(M.patch(cs, { llmFirewall: true }))
+assert.deepStrictEqual(c.proxies, [{ name: "llm-firewall", type: "http", server: "127.0.0.1", port: 47080 }])
+assert.strictEqual(c["proxy-groups"][1].name, "LLM")
+assert.deepStrictEqual(c["proxy-groups"][1].proxies, ["llm-firewall", "VPN"])
+assert.strictEqual(c["proxy-groups"][1].url, "https://www.gstatic.com/generate_204")
+assert.strictEqual(c.rules[0], "AND,((DOMAIN-SUFFIX,api.anthropic.com),(PROCESS-NAME,claude)),LLM")
+assert.strictEqual(c.rules[1], "AND,((DOMAIN-SUFFIX,api.anthropic.com),(PROCESS-NAME,codex)),LLM")
+assert.strictEqual(c.rules.filter(r => r.startsWith("AND,")).length, 16)
+// В режиме обрыва правила ведут прямо в шлюз.
+const k = M.buildConfig(M.patch(cs, { llmFirewall: true, llmFirewallFailOpen: false }))
+assert.ok(!k["proxy-groups"].some(g => g.name === "LLM"))
+assert.ok(k.rules[0].endsWith(",llm-firewall"))
+// Правила Xray и сетей VPN идут после LLM-правил.
+const x = M.buildConfig(M.patch(vx, { llmFirewall: true }))
+assert.ok(x.rules.findIndex(r => r.startsWith("PROCESS-NAME,xray")) > 15)
+assert.ok(x.rules.indexOf("IP-CIDR,160.79.104.0/23,VPN,no-resolve") > 15)
+// Пустой список агентов или хостов исключает перехват.
+assert.deepStrictEqual(M.buildConfig(M.patch(cs, { llmFirewall: true, llmFirewallAgents: [] })), before)
+assert.deepStrictEqual(M.buildConfig(M.patch(cs, { llmFirewall: true, llmFirewallHosts: [] })), before)
 assert.deepStrictEqual(M.buildConfig(vx).rules.slice(0, 3),
   ["IP-CIDR,160.79.104.0/23,VPN,no-resolve", "IP-CIDR6,2607:6bc0::/48,VPN,no-resolve", "PROCESS-NAME,xray,DIRECT"])
 assert.strictEqual(M.buildConfig(xs).rules[0], "PROCESS-NAME,xray,DIRECT")

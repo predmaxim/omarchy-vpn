@@ -28,6 +28,10 @@ var RETRY_LAST = 300000
 function defaults(secret) {
   return { version: 1, secret: secret || "", port: 9097, enabled: false, active: "",
     subscriptions: [], country: "ru", blockAds: true, autoSwitch: true, proxyDomains: [], directDomains: [],
+    llmFirewall: false, llmFirewallPort: 47080, llmFirewallFailOpen: true,
+    llmFirewallAgents: ["claude", "codex"],
+    llmFirewallHosts: ["api.anthropic.com", "chatgpt.com", "api.openai.com", "api.z.ai",
+      "api.minimax.io", "api.deepseek.com", "api.kimi.com", "api.kimi.ai"],
     // Bypass VPN. Ports: packets from them are kept out of TUN by the kernel.
     // Apps: DIRECT by process name in mihomo. Default — torrent clients.
     directPorts: [51413],
@@ -419,7 +423,7 @@ function buildConfig(state) {
   var rules = state.directApps.map(function(a) { return "PROCESS-NAME," + a + ",DIRECT" })
   // Xray's own traffic to its servers comes back through TUN: out it goes, or it loops.
   if (subs.some(function(s) { return s.kind === "xray" })) rules.unshift("PROCESS-NAME,xray,DIRECT")
-  // First, before xray and directApps: nothing sends them DIRECT (vpn-guard would reject it anyway).
+  // Правила Xray и приложений не должны отправлять адреса из списка в DIRECT.
   rules = state.vpnAddresses.map(function(c) {
     return (c.indexOf(":") >= 0 ? "IP-CIDR6," : "IP-CIDR,") + c + ",VPN,no-resolve"
   }).concat(rules)
@@ -432,7 +436,7 @@ function buildConfig(state) {
     rules.push("GEOSITE," + country.geosite + ",DIRECT", "GEOIP," + country.geoip + ",DIRECT")
   }
   rules.push("MATCH,VPN")
-  return {
+  var config = {
     "mode": "rule",
     "log-level": "warning",
     "ipv6": false,
@@ -453,6 +457,23 @@ function buildConfig(state) {
     "proxy-groups": groups,
     "rules": rules
   }
+  if (state.llmFirewall && state.llmFirewallAgents.length && state.llmFirewallHosts.length) {
+    config.proxies = [{ name: "llm-firewall", type: "http", server: "127.0.0.1", port: state.llmFirewallPort }]
+    if (state.llmFirewallFailOpen) {
+      groups.splice(1, 0, { name: "LLM", type: "fallback", proxies: ["llm-firewall", "VPN"],
+        url: TEST_URL, interval: 30, timeout: 3000, "max-failed-times": 2, lazy: false })
+    }
+    var outbound = state.llmFirewallFailOpen ? "LLM" : "llm-firewall"
+    // Правила подсетей и доменов VPN иначе перехватят трафик раньше шлюза.
+    var llmRules = []
+    state.llmFirewallHosts.forEach(function(host) {
+      state.llmFirewallAgents.forEach(function(agent) {
+        llmRules.push("AND,((DOMAIN-SUFFIX," + host + "),(PROCESS-NAME," + agent + "))," + outbound)
+      })
+    })
+    config.rules = llmRules.concat(rules)
+  }
+  return config
 }
 
 // What goes into ~/.config/mihomo (paths relative to it). config.yaml is
