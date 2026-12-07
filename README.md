@@ -53,6 +53,68 @@ sudo systemctl daemon-reload && sudo systemctl enable --now vpn-guard@$USER
 
 `vpn-guard`, run as root by `vpn-guard@<you>.service` at boot (before the network) and on the widget's reload, reads `~/.config/mihomo/vpn-domains.txt` (the "always through VPN" domains) into `/run/systemd/resolved.conf.d/50-vpn-guard.conf` (removed when there are none; resolved reloaded, its cache dropped), and `~/.config/mihomo/vpn-addresses.txt` (as you, at most 64 KB; lines other than an address with its `/prefix`, or wider than `/8`, `/16`, skipped; no file is an empty list) and replaces the `nftables` table `inet vpn_guard` in one transaction. A file it cannot read, or a network `nft` refuses, fails the start or reload, and a failed reload leaves the table as it was. It is root's copy in `/usr/local/lib/omarchy-vpn/`: root runs nothing from the plugin's folder, which you can write to. So `git pull` does not update it: when `guard/` or `systemd/` change, repeat the steps above and `sudo systemctl reload vpn-guard@$USER`.
 
+## LLM firewall
+
+These steps install the optional LLM gateway for a machine with the VPN plugin already installed.
+
+1. Build the gateway from the `llm-security` checkout.
+
+   ```bash
+   cd ~/Projects/llm-security && go build -o llmfw ./cmd/llmfw
+   ```
+
+2. Create the service account.
+
+   ```bash
+   sudo useradd --system --no-create-home --shell /usr/bin/nologin llm-firewall
+   ```
+
+3. In the checkout, create `settings.yaml` with `user: {os_user: <login>}`, replacing `<login>` with your desktop login. This field identifies the user in the journal and lets the interface request polkit confirmation. Keep the default data and rules directories. The service and its interface use the private state directory for settings and rules. Its permissions keep those files private from agents running as your desktop user.
+
+   ```bash
+   sudo install -m 0755 llmfw /usr/local/bin/llmfw
+   sudo install -d -m 0755 /etc/llmfw
+   sudo install -d -o llm-firewall -m 0700 /var/lib/llmfw /var/lib/llmfw/rules
+   sudo install -o llm-firewall -m 0600 settings.yaml /var/lib/llmfw/settings.yaml
+   sudo install -o llm-firewall -m 0600 rules/firewall.example.yaml /var/lib/llmfw/rules/firewall.yaml
+   ```
+
+4. Install the systemd units and polkit action, then start the services.
+
+   ```bash
+   sudo install -m 0644 deploy/llmfw-proxy.service deploy/llmfw-engine.service deploy/llmfw-ui.service /etc/systemd/system/
+   sudo install -m 0644 deploy/io.github.predmaxim.llmfw.policy /usr/share/polkit-1/actions/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now llmfw-proxy llmfw-engine llmfw-ui
+   ```
+
+5. Export the public CA certificate once the proxy creates it. If the file check fails, wait until the proxy finishes starting and repeat this step. If the export fails, resolve the reported error before continuing.
+
+   ```bash
+   (
+     set -o pipefail
+     sudo -u llm-firewall test -s /var/lib/llmfw/ca.pem &&
+       sudo -u llm-firewall llmfw ca export --config /var/lib/llmfw/settings.yaml | sudo tee /etc/llmfw/ca.pem >/dev/null &&
+       sudo chmod 0644 /etc/llmfw/ca.pem
+   )
+   ```
+
+6. Put this in `~/.config/uwsm/env.d/llm-firewall` and sign out and back in.
+
+   ```sh
+   if [ -r /etc/llmfw/ca.pem ] && [ -s /etc/llmfw/ca.pem ]; then
+     export NODE_EXTRA_CA_CERTS=/etc/llmfw/ca.pem CODEX_CA_CERTIFICATE=/etc/llmfw/ca.pem
+   fi
+   ```
+
+   This adds the gateway CA to the trust of all Node and Bun programs in the session and to Codex. A leaked CA private key could be used to impersonate TLS servers for those programs. mihomo routes only the configured agents' connections to configured LLM hosts through the gateway.
+
+7. With the VPN on, open **Settings → LLM firewall** and turn on **Intercept agent traffic**. For the first web UI login, run `sudo -u llm-firewall llmfw ui token` and open the URL it prints.
+
+Turn off **Intercept agent traffic** to disable interception. You can leave the env file in place. To remove session trust, delete `/etc/llmfw/ca.pem` and sign out and back in.
+
+`journalctl -u llmfw-proxy` shows when the proxy started, stopped or crashed. The plugin also notifies you when traffic starts bypassing the gateway or gets blocked. See `~/Projects/llm-security/README.md` for gateway settings and the journal interface.
+
 ## How it works
 
 - `~/.config/mihomo/state.json` — your subscriptions, the active one, on/off, rules and the API secret. The widget builds `config.yaml` (and `links/*.txt` for plain links) from it. Everything there is `0600` and holds subscription keys: keep it out of git.
