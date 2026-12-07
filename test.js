@@ -437,7 +437,7 @@ assert.deepStrictEqual(M.buildConfig(vx).rules.slice(0, 3),
 const S = M.patch(cs, {enabled: true, llmFirewall: true});
 const T = {tun: true};
 assert.strictEqual(M.llmFirewallStatus(M.patch(S, {llmFirewall: false}), T, true, false, true, "llm-firewall", null, trEn).kind, "off");
-assert.strictEqual(M.llmFirewallStatus(S, {tun: false}, true, false, false, "", null, trEn).kind, "vpn-off");     // VPN выключен — не bypass
+assert.strictEqual(M.llmFirewallStatus(M.patch(S, {enabled: false}), {tun: false}, true, false, false, "", null, trEn).kind, "vpn-off");
 assert.strictEqual(M.llmFirewallStatus(S, T, false, false, false, "", null, trEn), null);                        // API mihomo молчит
 assert.strictEqual(M.llmFirewallStatus(S, T, true, true, true, "", null, trEn), null);                           // перезапуск из commit
 assert.strictEqual(M.llmFirewallStatus(S, T, true, false, true, "", null, trEn), null);  // commit: state.json новый, mihomo ещё без LLM
@@ -451,8 +451,21 @@ assert.strictEqual(M.llmFirewallStatus(M.patch(S, {llmFirewallAgents: []}), T, t
 assert.strictEqual(M.llmFirewallShouldNotify("ok", "bypass"), true);
 assert.strictEqual(M.llmFirewallShouldNotify("bypass", "bypass"), false);
 
-// Смена режима должна сразу убрать старый статус, даже если опрос не ответил.
 const statusQml = fs.readFileSync(__dirname + "/Status.qml", "utf8")
+// Опрос службы может застать перезапуск mihomo до подъёма TUN.
+{
+  const finishPoll = new Function("root", "Model", "svcActive", "data", statusQml.match(/^  function finishLlmPoll\(svcActive, data\) \{\n([\s\S]*?)^  \}/m)[1])
+  const alerts = []
+  const monitor = { saved: S, quiet: false, llmFirewallView: null, tr: trEn, llmAlert(text) { alerts.push(text) } }
+  for (const [st, groupNow] of [[T, "VPN"], [{tun: false}, ""], [T, "VPN"]]) {
+    monitor.llmPoll = { saved: S, st, groupNow }
+    finishPoll(monitor, M, false, null)
+  }
+  assert.strictEqual(alerts.length, 1, "gateway outage already announced before TUN restarted")
+  assert.strictEqual(M.llmFirewallStatus(S, {tun: false}, true, false, false, "", null, trEn), null)
+}
+
+// Смена режима должна сразу убрать старый статус, даже если опрос не ответил.
 const loadStatus = new Function("root", "Model", "text", statusQml.match(/^    onLoaded: \{\n([\s\S]*?)^    \}/m)[1])
 const off = M.patch(S, {llmFirewall: false})
 const closed = M.patch(S, {llmFirewallFailOpen: false})

@@ -640,7 +640,9 @@ function status(configs, proxies, providers) {
 function llmFirewallStatus(state, st, apiUp, quiet, svcActive, groupNow, apiStatus, tr) {
   if (!state.llmFirewall) return { kind: "off", text: tr("Off — agent traffic bypasses the gateway"), alert: false }
   if (!apiUp || quiet) return null
-  if (!state.enabled || !st.tun) return { kind: "vpn-off", text: tr("VPN is off — agent traffic bypasses the gateway"), alert: false }
+  if (!state.enabled) return { kind: "vpn-off", text: tr("VPN is off — agent traffic bypasses the gateway"), alert: false }
+  // API mihomo может ответить до подъёма TUN.
+  if (!st.tun) return null
   if (!state.llmFirewallAgents.length || !state.llmFirewallHosts.length)
     return { kind: "no-agents", text: tr("no agents to intercept"), alert: false }
   // Пока группа LLM не загружена, mihomo работает на конфиге до применения (см. buildConfig).
