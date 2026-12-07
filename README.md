@@ -79,7 +79,7 @@ These steps install the optional LLM gateway for a machine with the VPN plugin a
    sudo install -o llm-firewall -m 0600 rules/firewall.example.yaml /var/lib/llmfw/rules/firewall.yaml
    ```
 
-4. Install the systemd units and polkit action, then start the services.
+4. Install the systemd units and polkit action, then start the services. Systemd starts the engine and UI after the proxy has initialized `journal.db` and reported readiness.
 
    ```bash
    sudo install -m 0644 deploy/llmfw-proxy.service deploy/llmfw-engine.service deploy/llmfw-ui.service /etc/systemd/system/
@@ -88,7 +88,7 @@ These steps install the optional LLM gateway for a machine with the VPN plugin a
    sudo systemctl enable --now llmfw-proxy llmfw-engine llmfw-ui
    ```
 
-5. Export the public CA certificate once the proxy creates it. If the file check fails, wait until the proxy finishes starting and repeat this step. If the export fails, resolve the reported error before continuing.
+5. After the services start successfully, export the public CA certificate. If the export fails, resolve the reported error before continuing.
 
    ```bash
    (
