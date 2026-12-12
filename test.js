@@ -420,7 +420,11 @@ assert.deepStrictEqual(c["proxy-groups"][1].proxies, ["llm-firewall", "VPN"])
 assert.strictEqual(c["proxy-groups"][1].url, "https://www.gstatic.com/generate_204")
 assert.strictEqual(c.rules[0], "AND,((DOMAIN-SUFFIX,api.anthropic.com),(PROCESS-NAME,claude)),LLM")
 assert.strictEqual(c.rules[1], "AND,((DOMAIN-SUFFIX,api.anthropic.com),(PROCESS-NAME,codex)),LLM")
-assert.strictEqual(c.rules.filter(r => r.startsWith("AND,")).length, 16)
+// По умолчанию 10 хостов на 3 агента (claude, codex, agy).
+assert.strictEqual(c.rules.filter(r => r.startsWith("AND,")).length, 30)
+assert.ok(c.rules.includes("AND,((DOMAIN-SUFFIX,daily-cloudcode-pa.googleapis.com),(PROCESS-NAME,agy)),LLM"))
+assert.deepStrictEqual(M.defaults("k").llmFirewallAgents, ["claude", "codex", "agy"])
+assert.deepStrictEqual(M.defaults("k").llmFirewallHosts.slice(-2), ["daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com"])
 // В режиме обрыва правила ведут прямо в шлюз.
 const k = M.buildConfig(M.patch(cs, { llmFirewall: true, llmFirewallFailOpen: false }))
 assert.ok(!k["proxy-groups"].some(g => g.name === "LLM"))

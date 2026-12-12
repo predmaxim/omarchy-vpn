@@ -29,9 +29,10 @@ function defaults(secret) {
   return { version: 1, secret: secret || "", port: 9097, enabled: false, active: "",
     subscriptions: [], country: "ru", blockAds: true, autoSwitch: true, proxyDomains: [], directDomains: [],
     llmFirewall: false, llmFirewallPort: 47080, llmFirewallFailOpen: true,
-    llmFirewallAgents: ["claude", "codex"],
+    llmFirewallAgents: ["claude", "codex", "agy"],
     llmFirewallHosts: ["api.anthropic.com", "chatgpt.com", "api.openai.com", "api.z.ai",
-      "api.minimax.io", "api.deepseek.com", "api.kimi.com", "api.kimi.ai"],
+      "api.minimax.io", "api.deepseek.com", "api.kimi.com", "api.kimi.ai",
+      "daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com"],
     // Bypass VPN. Ports: packets from them are kept out of TUN by the kernel.
     // Apps: DIRECT by process name in mihomo. Default — torrent clients.
     directPorts: [51413],

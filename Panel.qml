@@ -543,6 +543,9 @@ Panel {
     function power(): void { root.setEnabled(!vpn.saved.enabled) }
     function use(id: string): void { root.use(id) }
     function add(text: string): void { root.addText(text) }
+    // Applies state.json edited by hand (LLM firewall lists, directPorts, directApps):
+    // FileView has already re-read it (Status.qml), commit writes the files and restarts mihomo.
+    function apply(): void { root.commit(function(s) { return s }, true, null) }
   }
 
   onOpenedChanged: if (opened) { root.showPage("subs"); vpn.poll() } else { confirm.opened = false; root.cursor = -1 }
