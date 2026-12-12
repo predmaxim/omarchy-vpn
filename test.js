@@ -6,7 +6,7 @@ const M = new Function(src + `; return { defaults, load, randomSecret, clone, pa
   decodeTitle, splitResponse, urlSubscription, linksSubscription, addSubscription, removeSubscription, useSubscription,
   setEnabled, normalizeDomain, addDomain, removeDomain, normalizeAddress, addAddress, removeAddress, sectionEntries, addRule, inUse, buildConfig, files, writerEnv, WRITE_SCRIPT, status, view, isError,
   isConnecting, glyph, tooltip, retryDelay, TEST_URL, parseState,
-  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify,
+  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify, guardReload,
   SETTINGS_BLOCKS, settingsRows, blockSummary, rowDimmed }`)()
 
 // state.json: broken or partial files fall back to defaults field by field
@@ -19,6 +19,17 @@ const s0 = M.defaults("k")
 assert.notStrictEqual(M.patch(s0, { country: "" }), s0)
 assert.strictEqual(M.patch(s0, { country: "" }).country, "")
 assert.strictEqual(s0.country, "ru")
+
+// guard reload: on a changed address list, on changed domains with the guard installed;
+// `apply` of a hand-edited state.json has no diff to go by (prev is already the new file)
+const g0 = M.defaults("k"), gAddr = M.addAddress(g0, "203.0.113.7").state, gDom = M.addDomain(g0, "proxyDomains", "example.org").state
+assert.strictEqual(M.guardReload(g0, g0, true, false), false)
+assert.strictEqual(M.guardReload(g0, gAddr, false, false), true)
+assert.strictEqual(M.guardReload(g0, gDom, true, false), true)
+assert.strictEqual(M.guardReload(g0, gDom, false, false), false)
+assert.strictEqual(M.guardReload(gAddr, gAddr, false, true), true)
+assert.strictEqual(M.guardReload(gDom, gDom, true, true), true)
+assert.strictEqual(M.guardReload(gDom, gDom, false, true), false)
 
 // ids: same source — same id
 assert.strictEqual(M.idFor("abc"), M.idFor("abc"))

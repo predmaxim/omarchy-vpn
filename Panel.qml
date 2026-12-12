@@ -83,7 +83,7 @@ Panel {
   // runs once everything went through. A change arriving while another is written
   // waits its turn and is computed from the state at its turn, so it never
   // undoes the one before. A broken state.json is never written over: it holds
-  // the only copy of the subscription keys. options: { rollback, firstRun, background }.
+  // the only copy of the subscription keys. options: { rollback, firstRun, background, applied }.
   function commit(change, reload, after, options) {
     options = options || {}
     if (vpn.broken) {
@@ -106,10 +106,8 @@ Panel {
     if (code !== 0) { root.done(); root.notify(root.tr("Could not save VPN settings"), ""); return }
     // A first run may have found another widget's state.json: read the file back.
     if (p.options.firstRun) vpn.reread(); else vpn.saved = p.next
-    // The guard re-reads its lists before mihomo restarts: a new address is shut out during the
-    // restart too. Domains do without it (mihomo's rule alone), so only an installed guard gets them.
-    var same = function(list) { return JSON.stringify(p.prev[list]) === JSON.stringify(p.next[list]) }
-    if (!same("vpnAddresses") || !same("proxyDomains") && vpn.guardActive) guardReloader.running = true
+    // The guard re-reads its lists before mihomo restarts.
+    if (Model.guardReload(p.prev, p.next, vpn.guardActive, !!p.options.applied)) guardReloader.running = true
     else root.startXray()
   }
 
@@ -543,9 +541,10 @@ Panel {
     function power(): void { root.setEnabled(!vpn.saved.enabled) }
     function use(id: string): void { root.use(id) }
     function add(text: string): void { root.addText(text) }
-    // Applies state.json edited by hand (LLM firewall lists, directPorts, directApps):
-    // FileView has already re-read it (Status.qml), commit writes the files and restarts mihomo.
-    function apply(): void { root.commit(function(s) { return s }, true, null) }
+    // Applies state.json edited by hand (LLM firewall lists, addresses, directPorts, directApps):
+    // FileView has already re-read it (Status.qml), commit writes the files, reloads vpn-guard
+    // and restarts mihomo.
+    function apply(): void { root.commit(function(s) { return s }, true, null, { applied: true }) }
   }
 
   onOpenedChanged: if (opened) { root.showPage("subs"); vpn.poll() } else { confirm.opened = false; root.cursor = -1 }

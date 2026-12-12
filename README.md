@@ -144,7 +144,7 @@ omarchy-shell predmaxim.vpn toggle            # the window (open / close too)
 omarchy-shell predmaxim.vpn-ctl power         # VPN on/off
 omarchy-shell predmaxim.vpn-ctl use <id>      # active subscription (ids in state.json)
 omarchy-shell predmaxim.vpn-ctl add '<text>'  # add a subscription URL or links
-omarchy-shell predmaxim.vpn-ctl apply         # apply state.json edited by hand (restarts mihomo)
+omarchy-shell predmaxim.vpn-ctl apply         # apply state.json edited by hand (reloads vpn-guard, restarts mihomo)
 ```
 
 ## Tests

@@ -212,6 +212,15 @@ function xrayChanges(prev, next) {
   return { restart: restart, stop: stop }
 }
 
+// Does vpn-guard re-read its lists? It holds a new address out during the mihomo restart too;
+// domains do without it (mihomo's rule alone), so only an installed guard gets them. `applied`:
+// state.json was edited by hand and prev is already the new file, so there is no diff to go by.
+function guardReload(prev, next, guardActive, applied) {
+  if (applied) return guardActive || next.vpnAddresses.length > 0
+  var same = function(list) { return JSON.stringify(prev[list]) === JSON.stringify(next[list]) }
+  return !same("vpnAddresses") || !same("proxyDomains") && guardActive
+}
+
 // The picked location of an xray subscription; null — any (or it's gone).
 function locationOf(sub) {
   return (sub.locations || []).filter(function(l) { return l.name === sub.location })[0] || null
