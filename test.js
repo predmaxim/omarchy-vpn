@@ -6,7 +6,7 @@ const M = new Function(src + `; return { defaults, load, randomSecret, clone, pa
   decodeTitle, splitResponse, urlSubscription, linksSubscription, addSubscription, removeSubscription, useSubscription,
   setEnabled, normalizeDomain, addDomain, removeDomain, normalizeAddress, addAddress, removeAddress, sectionEntries, addRule, inUse, buildConfig, files, writerEnv, WRITE_SCRIPT, status, view, isError,
   isConnecting, glyph, tooltip, retryDelay, TEST_URL, parseState,
-  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify, guardReload,
+  llmFirewallStatus, llmFirewallShouldNotify, llmFirewallChangeNotify, guardReload, rollsBack,
   SETTINGS_BLOCKS, settingsRows, blockSummary, rowDimmed }`)()
 
 // state.json: broken or partial files fall back to defaults field by field
@@ -30,6 +30,10 @@ assert.strictEqual(M.guardReload(g0, gDom, false, false), false)
 assert.strictEqual(M.guardReload(gAddr, gAddr, false, true), true)
 assert.strictEqual(M.guardReload(gDom, gDom, true, true), true)
 assert.strictEqual(M.guardReload(gDom, gDom, false, true), false)
+// a failed restart rolls back once; `apply` has no previous settings to go back to
+assert.strictEqual(M.rollsBack({}), true)
+assert.strictEqual(M.rollsBack({ rollback: true }), false)
+assert.strictEqual(M.rollsBack({ applied: true }), false)
 
 // ids: same source — same id
 assert.strictEqual(M.idFor("abc"), M.idFor("abc"))

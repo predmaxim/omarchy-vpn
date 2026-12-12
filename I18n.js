@@ -24,6 +24,7 @@ var TABLES = {
     "Could not save VPN settings": "Не удалось сохранить настройки VPN",
     "VPN did not start with the new settings": "VPN не запустился с новыми настройками",
     "Going back to the previous ones": "Возвращаю прежние",
+    "Fix %1 and apply it again": "Исправьте %1 и примените снова",
     "Could not restart the VPN service": "Не удалось перезапустить сервис VPN",
     "VPN is on": "VPN включён", "Check: systemctl status mihomo@%1": "Проверьте: systemctl status mihomo@%1",
     "Check the delay again": "Проверить отклик ещё раз",

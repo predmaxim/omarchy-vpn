@@ -221,6 +221,10 @@ function guardReload(prev, next, guardActive, applied) {
   return !same("vpnAddresses") || !same("proxyDomains") && guardActive
 }
 
+// After mihomo did not come up: go back to the previous settings, once. `apply` has none:
+// prev is the hand-edited file itself, so going back would restart on the same settings.
+function rollsBack(options) { return !options.rollback && !options.applied }
+
 // The picked location of an xray subscription; null — any (or it's gone).
 function locationOf(sub) {
   return (sub.locations || []).filter(function(l) { return l.name === sub.location })[0] || null

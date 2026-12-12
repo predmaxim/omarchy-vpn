@@ -143,11 +143,12 @@ Panel {
     root.waitUp(20, !!p.next.enabled && p.next.subscriptions.length > 0, function(up) {
       vpn.quiet = false
       if (up) { root.done(); if (p.after) p.after(); root.probe(); return }
-      root.notify(root.tr("VPN did not start with the new settings"), root.tr("Going back to the previous ones"))
+      root.notify(root.tr("VPN did not start with the new settings"), p.options.applied
+        ? root.tr("Fix %1 and apply it again", vpn.dir + "/state.json") : root.tr("Going back to the previous ones"))
       root.busy = false
       root.pending = null
       // The rollback goes before anything queued.
-      if (!p.options.rollback) root.commit(function() { return p.prev }, true, null, { rollback: true })
+      if (Model.rollsBack(p.options)) root.commit(function() { return p.prev }, true, null, { rollback: true })
       else root.done()
     })
   }
