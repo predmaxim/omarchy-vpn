@@ -153,7 +153,13 @@ assert.deepStrictEqual(cfg.dns, { enable: true,
   "nameserver-policy": { "geosite:category-ru": ["77.88.8.8"], "+.ru": ["77.88.8.8"], "+.su": ["77.88.8.8"],
     "+.xn--p1ai": ["77.88.8.8"], "+.github.com": ["77.88.8.8"] } })
 assert.ok(!JSON.stringify(cfg.dns).includes("system"))
-// DNS goes past TUN: without sniffing no connection has a name, and no domain rule matches
+// subscription hosts directly too: a dead VPN must not stop its own re-download; never an IP key
+let sh = M.addSubscription(cs, { id: "s3", name: "a", kind: "url", url: "https://Sub.Example.org:8443/x?t=1", interval: 3600 }).state
+sh = M.addSubscription(sh, { id: "s4", name: "b", kind: "url", url: "https://203.0.113.9/s", interval: 3600 }).state
+const shp = M.buildConfig(sh).dns["nameserver-policy"]
+assert.deepStrictEqual(shp["sub.example.org"], ["77.88.8.8"])
+assert.ok(!Object.keys(shp).some(k => k.includes("203.0.113.9")))
+// Some connections come as a bare IP (names mihomo did not answer): without sniffing no domain rule matches them
 assert.strictEqual(cfg.sniffer.enable, true)
 assert.strictEqual(cfg.sniffer["parse-pure-ip"], true)
 assert.deepStrictEqual(Object.keys(cfg.sniffer.sniff), ["HTTP", "TLS", "QUIC"])

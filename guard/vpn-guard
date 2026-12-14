@@ -16,7 +16,7 @@ export LC_ALL=C # the lists are checked byte by byte, not by the locale's ranges
 
 LIMIT=65536 # bytes of a list: the user's path may be /dev/zero; a FIFO is cut by TimeoutStartSec
 # Quad9 on its other port: mihomo answers any :53 that enters TUN itself (dns-hijack),
-# by the system's DNS, which would ask this server again.
+# by its own servers, so a :53 query would never reach this one.
 DNS_SERVER=9.9.9.9
 DNS_PORT=9953
 DROPIN=/run/systemd/resolved.conf.d/50-vpn-guard.conf
@@ -95,8 +95,8 @@ NFT
 
 # The domains' names (and their subdomains') are asked only of DNS_SERVER, the global
 # server, whose address the table holds to TUN: while the VPN is down they don't resolve.
-# The router answers the rest, as before (it is asked first: it is faster than the VPN;
-# resolved asks the global server for those too and keeps the first answer).
+# The rest: mihomo while the VPN is on (its link Meta carries ~., a weaker match than these
+# domains), the router while it is off.
 resolved() {
   local line domains=() skipped=0
   while IFS= read -r line || [[ -n $line ]]; do

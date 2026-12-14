@@ -101,8 +101,9 @@ browserleaks.com/dns показывает, что DNS-запросы уходя�
 
 ## Проверка вживую — только пользователь (агенту перезапускать mihomo нельзя)
 
-1. Новый код плагина уже на месте. Выполнить `sudo install -Dm644 systemd/50-mihomo-restart.rules /etc/polkit-1/rules.d/`.
-   Затем `omarchy-shell predmaxim.vpn-ctl apply`, это перезапуск mihomo.
+1. Новый код плагина уже на месте. Выполнить `omarchy restart shell`, иначе старый виджет запишет `system` и DNS
+   зациклится. Затем `sudo install -Dm644 systemd/50-mihomo-restart.rules /etc/polkit-1/rules.d/`. Затем
+   `omarchy-shell predmaxim.vpn-ctl apply`, это перезапуск mihomo. В `config.yaml` не должно быть `"system"`.
 2. Дальше агент может проверить сам, это только чтение:
    - `resolvectl status Meta` показывает `198.18.0.2`, `~.` и `DefaultRoute: yes`;
    - `resolvectl query -t TXT o-o.myaddr.l.google.com` десять раз подряд ни разу не даёт МТС;

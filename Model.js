@@ -506,7 +506,8 @@ function buildConfig(state) {
   // While the TUN is up, resolved asks mihomo (Meta) every name but the "always through VPN"
   // ones (vpn-guard's Quad9 :9953, a closer match). Never "system": that is resolv.conf, resolved,
   // which asks Meta again — a loop. Names abroad: DoH inside the VPN only. The country's and
-  // "always direct" ones, and the VPN servers' own: the direct resolver, past the VPN.
+  // "always direct" ones, the VPN servers' and the subscriptions' hosts (a dead VPN must not stop
+  // its own re-download): the direct resolver, past the VPN.
   // shortcut: Xray resolves its servers' names through the system, so through the VPN; all
   // addresses are IPs now — send a subscription's server domains to `direct` if one has them.
   var direct = country ? country.dns : ["9.9.9.9"]
@@ -516,6 +517,7 @@ function buildConfig(state) {
     country.suffixes.forEach(function(t) { policy["+." + t] = direct })
   }
   state.directDomains.forEach(function(d) { policy["+." + d] = direct })
+  subs.forEach(function(s) { var h = s.url && normalizeDomain(s.url); if (h) policy[h] = direct })
   var config = {
     "mode": "rule",
     "log-level": "warning",
@@ -527,8 +529,9 @@ function buildConfig(state) {
       "proxy-server-nameserver": direct, "nameserver-policy": policy },
     // mihomo does not answer every name (vpn-guard's ones, apps with DNS of their own,
     // answers cached before the TUN came up), so a connection may come as a bare IP: the
-    // domain rules match on the name read from the connection itself. The destination
-    // stays the IP: no second lookup.
+    // domain rules match on the name read from the connection itself. That name only picks
+    // the rule (override-destination: false); a name mihomo answered itself comes with the
+    // connection (redir-host), and the outbound may resolve it again.
     "sniffer": { "enable": true, "parse-pure-ip": true, "override-destination": false,
       "sniff": { "HTTP": { "ports": ["80", "8080-8880"] }, "TLS": { "ports": ["443", "8443"] }, "QUIC": { "ports": ["443", "8443"] } } },
     // nftables vpn-guard relies on this device name. No dns-mode: on Linux that is "hijack", and
