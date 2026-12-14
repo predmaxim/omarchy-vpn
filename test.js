@@ -147,17 +147,24 @@ assert.deepStrictEqual(cfg.tun, { enable: true, device: "Meta", stack: "gvisor",
   "route-exclude-address": ["@country-cidrs"].concat(PRIV), "exclude-src-port": [51413] })
 // names: abroad by DoH inside the VPN; the country's and "always direct" by its resolver, directly;
 // never "system" (resolv.conf is resolved, which asks Meta, that is mihomo: a loop)
+const VPN_DNS = ["https://9.9.9.9/dns-query#VPN"]
 assert.deepStrictEqual(cfg.dns, { enable: true,
-  nameserver: ["https://9.9.9.9/dns-query#VPN"],
+  nameserver: VPN_DNS,
   "proxy-server-nameserver": ["77.88.8.8"],
-  "nameserver-policy": { "geosite:category-ru": ["77.88.8.8"], "+.ru": ["77.88.8.8"], "+.su": ["77.88.8.8"],
+  "nameserver-policy": { "+.kinopoisk.ru": VPN_DNS, "geosite:category-ru": ["77.88.8.8"], "+.ru": ["77.88.8.8"], "+.su": ["77.88.8.8"],
     "+.xn--p1ai": ["77.88.8.8"], "+.github.com": ["77.88.8.8"] } })
+// mihomo takes the first matching entry: "always through VPN" first, as in the rules, so a name
+// under .ru or geosite-ru still goes through the VPN
+assert.deepStrictEqual(Object.keys(cfg.dns["nameserver-policy"]).slice(0, 2), ["+.kinopoisk.ru", "geosite:category-ru"])
 assert.ok(!JSON.stringify(cfg.dns).includes("system"))
-// subscription hosts directly too: a dead VPN must not stop its own re-download; never an IP key
+// subscription hosts directly too: a dead VPN must not stop its own re-download; never an IP key;
+// under an "always through VPN" name too (same trie, before geosite: the closer name wins)
 let sh = M.addSubscription(cs, { id: "s3", name: "a", kind: "url", url: "https://Sub.Example.org:8443/x?t=1", interval: 3600 }).state
 sh = M.addSubscription(sh, { id: "s4", name: "b", kind: "url", url: "https://203.0.113.9/s", interval: 3600 }).state
+sh = M.addDomain(sh, "proxyDomains", "example.org").state
 const shp = M.buildConfig(sh).dns["nameserver-policy"]
 assert.deepStrictEqual(shp["sub.example.org"], ["77.88.8.8"])
+assert.ok(Object.keys(shp).indexOf("sub.example.org") < Object.keys(shp).indexOf("geosite:category-ru"))
 assert.ok(!Object.keys(shp).some(k => k.includes("203.0.113.9")))
 // Some connections come as a bare IP (names mihomo did not answer): without sniffing no domain rule matches them
 assert.strictEqual(cfg.sniffer.enable, true)
@@ -182,9 +189,14 @@ assert.deepStrictEqual(cfg.rules, [
   "MATCH,VPN"])
 cfg = M.buildConfig(M.patch(cs, { country: "", blockAds: false }))
 assert.ok(!cfg.rules.some(r => /GEOSITE|GEOIP|DOMAIN-SUFFIX,ru,/.test(r)))
-assert.deepStrictEqual(cfg.dns["nameserver-policy"], { "+.github.com": ["9.9.9.9"] })
+assert.deepStrictEqual(cfg.dns["nameserver-policy"], { "+.kinopoisk.ru": VPN_DNS, "+.github.com": ["9.9.9.9"] })
 assert.deepStrictEqual(cfg.dns["proxy-server-nameserver"], ["9.9.9.9"])
 assert.deepStrictEqual(M.buildConfig(M.patch(M.defaults("k"), { country: "" })).dns["nameserver-policy"], {})
+// an "always direct" name under an "always through VPN" one: the rules send it through the VPN
+// (they come first), so does DNS — with no geosite between them the closer name would win
+let nest = M.addDomain(M.patch(M.defaults("k"), { country: "" }), "proxyDomains", "example.org").state
+nest = M.addDomain(nest, "directDomains", "a.example.org").state
+assert.deepStrictEqual(M.buildConfig(nest).dns["nameserver-policy"], { "+.example.org": VPN_DNS })
 // no country: no networks to splice, nothing to download
 assert.deepStrictEqual(cfg.tun["route-exclude-address"], PRIV)
 assert.strictEqual(M.writerEnv(M.patch(cs, { country: "" })).CIDRS_URL, "")

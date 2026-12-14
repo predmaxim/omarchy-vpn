@@ -511,13 +511,21 @@ function buildConfig(state) {
   // shortcut: Xray resolves its servers' names through the system, so through the VPN; all
   // addresses are IPs now — send a subscription's server domains to `direct` if one has them.
   var direct = country ? country.dns : ["9.9.9.9"]
+  var abroad = ["https://9.9.9.9/dns-query#VPN"]
+  // mihomo takes the first matching entry (names in a row share one trie, where the closer
+  // name wins). The rules take "always through VPN" first, so does DNS: even a name under .ru
+  // or geosite-ru. Subscription hosts in the same trie: under such a name they stay direct.
   var policy = {}
+  state.proxyDomains.forEach(function(d) { policy["+." + d] = abroad })
+  subs.forEach(function(s) { var h = s.url && normalizeDomain(s.url); if (h) policy[h] = direct })
   if (country) {
     policy["geosite:" + country.geosite] = direct
     country.suffixes.forEach(function(t) { policy["+." + t] = direct })
   }
-  state.directDomains.forEach(function(d) { policy["+." + d] = direct })
-  subs.forEach(function(s) { var h = s.url && normalizeDomain(s.url); if (h) policy[h] = direct })
+  state.directDomains.forEach(function(d) {
+    // under an "always through VPN" name the rules send it through the VPN: its name too
+    if (!state.proxyDomains.some(function(p) { return d.slice(-p.length - 1) === "." + p })) policy["+." + d] = direct
+  })
   var config = {
     "mode": "rule",
     "log-level": "warning",
@@ -525,7 +533,7 @@ function buildConfig(state) {
     "external-controller": "127.0.0.1:" + state.port,
     "secret": state.secret,
     "profile": { "store-selected": true },
-    "dns": { "enable": true, "nameserver": ["https://9.9.9.9/dns-query#VPN"],
+    "dns": { "enable": true, "nameserver": abroad,
       "proxy-server-nameserver": direct, "nameserver-policy": policy },
     // mihomo does not answer every name (vpn-guard's ones, apps with DNS of their own,
     // answers cached before the TUN came up), so a connection may come as a bare IP: the
