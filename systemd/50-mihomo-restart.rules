@@ -2,10 +2,18 @@
 // The widget applies a new config by restarting mihomo, and a new list of
 // VPN-only addresses by reloading vpn-guard: let a local, active user restart
 // their own mihomo@<user> and reload their own vpn-guard@<user> without a
-// password — nothing else.
+// password. And mihomo (its TUN, sing-tun) points systemd-resolved at itself
+// with resolvectl when the TUN comes up: let mihomo@<user>, and only it, set
+// the DNS of its own link Meta — nothing else.
 polkit.addRule(function(action, subject) {
   if (action.id == "org.freedesktop.systemd1.manage-units" && subject.local && subject.active &&
       (action.lookup("unit") == "mihomo@" + subject.user + ".service" && action.lookup("verb") == "restart" ||
        action.lookup("unit") == "vpn-guard@" + subject.user + ".service" && action.lookup("verb") == "reload"))
+    return polkit.Result.YES
+})
+polkit.addRule(function(action, subject) {
+  if (["org.freedesktop.resolve1.set-dns-servers", "org.freedesktop.resolve1.set-domains",
+       "org.freedesktop.resolve1.set-default-route", "org.freedesktop.resolve1.revert"].indexOf(action.id) >= 0 &&
+      subject.system_unit == "mihomo@" + subject.user + ".service" && action.lookup("interface") == "Meta")
     return polkit.Result.YES
 })

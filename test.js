@@ -609,3 +609,23 @@ assert.deepStrictEqual(hnames(X.setLocation(home, hid, "🇷🇺 Россия ·
 // Xray still runs it: picking it restarts nothing
 assert.strictEqual(X.xrayConfig(home.subscriptions[0], "s").inbounds.length, 2)
 console.log("ok xray")
+
+// polkit: the restart rule as before; DNS only of mihomo's own TUN, only for mihomo@<user>
+const rules = []
+new Function("polkit", fs.readFileSync(__dirname + "/systemd/50-mihomo-restart.rules", "utf8"))({ Result: { YES: "yes" }, addRule: f => rules.push(f) })
+const pk = (id, details, subject) => {
+  const action = { id, lookup: k => details[k] }
+  for (const r of rules) { const v = r(action, subject); if (v !== undefined) return v }
+}
+const svc = { user: "u", system_unit: "mihomo@u.service", local: false, active: false }
+for (const a of ["set-dns-servers", "set-domains", "set-default-route", "revert"])
+  assert.strictEqual(pk("org.freedesktop.resolve1." + a, { interface: "Meta" }, svc), "yes", a)
+assert.strictEqual(pk("org.freedesktop.resolve1.set-domains", { interface: "wlp0s20f3" }, svc), undefined)
+assert.strictEqual(pk("org.freedesktop.resolve1.set-domains", { interface: "Meta" }, Object.assign({}, svc, { system_unit: "evil.service" })), undefined)
+assert.strictEqual(pk("org.freedesktop.resolve1.set-domains", { interface: "Meta" }, Object.assign({}, svc, { system_unit: "mihomo@root.service" })), undefined)
+assert.strictEqual(pk("org.freedesktop.resolve1.set-dnssec", { interface: "Meta" }, svc), undefined)
+const desk = { user: "u", local: true, active: true }
+assert.strictEqual(pk("org.freedesktop.systemd1.manage-units", { unit: "mihomo@u.service", verb: "restart" }, desk), "yes")
+assert.strictEqual(pk("org.freedesktop.systemd1.manage-units", { unit: "mihomo@u.service", verb: "stop" }, desk), undefined)
+assert.strictEqual(pk("org.freedesktop.systemd1.manage-units", { unit: "vpn-guard@u.service", verb: "reload" }, desk), "yes")
+console.log("ok polkit")
