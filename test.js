@@ -162,9 +162,12 @@ assert.ok(!JSON.stringify(cfg.dns).includes("system"))
 let sh = M.addSubscription(cs, { id: "s3", name: "a", kind: "url", url: "https://Sub.Example.org:8443/x?t=1", interval: 3600 }).state
 sh = M.addSubscription(sh, { id: "s4", name: "b", kind: "url", url: "https://203.0.113.9/s", interval: 3600 }).state
 sh = M.addDomain(sh, "proxyDomains", "example.org").state
-const shp = M.buildConfig(sh).dns["nameserver-policy"]
+sh = M.addDomain(sh, "proxyDomains", "sub.example.org").state
+const shp = M.buildConfig(sh).dns["nameserver-policy"], shk = Object.keys(shp)
 assert.deepStrictEqual(shp["sub.example.org"], ["77.88.8.8"])
-assert.ok(Object.keys(shp).indexOf("sub.example.org") < Object.keys(shp).indexOf("geosite:category-ru"))
+// after the VPN domains: "+.sub.example.org" also sets sub.example.org itself, the later key wins
+assert.ok(shk.indexOf("+.sub.example.org") < shk.indexOf("sub.example.org"))
+assert.ok(shk.indexOf("sub.example.org") < shk.indexOf("geosite:category-ru"))
 assert.ok(!Object.keys(shp).some(k => k.includes("203.0.113.9")))
 // Some connections come as a bare IP (names mihomo did not answer): without sniffing no domain rule matches them
 assert.strictEqual(cfg.sniffer.enable, true)
@@ -196,7 +199,8 @@ assert.deepStrictEqual(M.buildConfig(M.patch(M.defaults("k"), { country: "" })).
 // (they come first), so does DNS — with no geosite between them the closer name would win
 let nest = M.addDomain(M.patch(M.defaults("k"), { country: "" }), "proxyDomains", "example.org").state
 nest = M.addDomain(nest, "directDomains", "a.example.org").state
-assert.deepStrictEqual(M.buildConfig(nest).dns["nameserver-policy"], { "+.example.org": VPN_DNS })
+nest = M.addDomain(nest, "directDomains", "notexample.org").state
+assert.deepStrictEqual(M.buildConfig(nest).dns["nameserver-policy"], { "+.example.org": VPN_DNS, "+.notexample.org": ["9.9.9.9"] })
 // no country: no networks to splice, nothing to download
 assert.deepStrictEqual(cfg.tun["route-exclude-address"], PRIV)
 assert.strictEqual(M.writerEnv(M.patch(cs, { country: "" })).CIDRS_URL, "")
