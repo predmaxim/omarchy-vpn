@@ -8,8 +8,9 @@ var GLYPHS = { on: "\u{F059F}", off: "\u{F0A8E}", error: "\u{F1790}" }
 // Sites of a country go direct: its TLDs, mihomo's geosite list, its GeoIP code.
 // cidrs: its IPv4 networks, kept out of TUN by the kernel, so their traffic
 // never reaches mihomo (gVisor costs CPU even for DIRECT).
+// dns: the country's resolver, asked directly for its names (Yandex: Russian CDNs answer for Russia).
 var COUNTRIES = { ru: { suffixes: ["ru", "su", "xn--p1ai"], geosite: "category-ru", geoip: "RU",
-  cidrs: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/ru.list" } }
+  cidrs: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/ru.list", dns: ["77.88.8.8"] } }
 // Where the writer puts the country's networks in tun.route-exclude-address:
 // the list (~13k lines) is too big to pass through the environment.
 var CIDRS_MARK = "@country-cidrs"
@@ -502,6 +503,19 @@ function buildConfig(state) {
     rules.push("GEOSITE," + country.geosite + ",DIRECT", "GEOIP," + country.geoip + ",DIRECT")
   }
   rules.push("MATCH,VPN")
+  // While the TUN is up, resolved asks mihomo (Meta) every name but the "always through VPN"
+  // ones (vpn-guard's Quad9 :9953, a closer match). Never "system": that is resolv.conf, resolved,
+  // which asks Meta again — a loop. Names abroad: DoH inside the VPN only. The country's and
+  // "always direct" ones, and the VPN servers' own: the direct resolver, past the VPN.
+  // shortcut: Xray resolves its servers' names through the system, so through the VPN; all
+  // addresses are IPs now — send a subscription's server domains to `direct` if one has them.
+  var direct = country ? country.dns : ["9.9.9.9"]
+  var policy = {}
+  if (country) {
+    policy["geosite:" + country.geosite] = direct
+    country.suffixes.forEach(function(t) { policy["+." + t] = direct })
+  }
+  state.directDomains.forEach(function(d) { policy["+." + d] = direct })
   var config = {
     "mode": "rule",
     "log-level": "warning",
@@ -509,13 +523,16 @@ function buildConfig(state) {
     "external-controller": "127.0.0.1:" + state.port,
     "secret": state.secret,
     "profile": { "store-selected": true },
-    "dns": { "enable": true, "nameserver": ["system"] },
-    // Apps ask the router's DNS (a private network, routed past TUN), so mihomo
-    // sees bare IPs: the domain rules match only on the name read from the
-    // connection itself. The destination stays the IP: no second lookup.
+    "dns": { "enable": true, "nameserver": ["https://9.9.9.9/dns-query#VPN"],
+      "proxy-server-nameserver": direct, "nameserver-policy": policy },
+    // mihomo does not answer every name (vpn-guard's ones, apps with DNS of their own,
+    // answers cached before the TUN came up), so a connection may come as a bare IP: the
+    // domain rules match on the name read from the connection itself. The destination
+    // stays the IP: no second lookup.
     "sniffer": { "enable": true, "parse-pure-ip": true, "override-destination": false,
       "sniff": { "HTTP": { "ports": ["80", "8080-8880"] }, "TLS": { "ports": ["443", "8443"] }, "QUIC": { "ports": ["443", "8443"] } } },
-    // nftables vpn-guard relies on this device name.
+    // nftables vpn-guard relies on this device name. No dns-mode: on Linux that is "hijack", and
+    // sing-tun sets Meta's DNS in resolved with resolvectl (allowed by systemd/50-mihomo-restart.rules).
     "tun": { "enable": !!state.enabled && subs.length > 0, "device": "Meta", "stack": "gvisor", "auto-route": true,
       "auto-detect-interface": true, "dns-hijack": ["any:53"],
       "route-exclude-address": (country ? [CIDRS_MARK] : []).concat(PRIVATE), "exclude-src-port": state.directPorts },

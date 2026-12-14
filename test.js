@@ -145,7 +145,14 @@ assert.strictEqual(cfg.secret, "sec")
 const PRIV = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16"]
 assert.deepStrictEqual(cfg.tun, { enable: true, device: "Meta", stack: "gvisor", "auto-route": true, "auto-detect-interface": true, "dns-hijack": ["any:53"],
   "route-exclude-address": ["@country-cidrs"].concat(PRIV), "exclude-src-port": [51413] })
-assert.deepStrictEqual(cfg.dns, { enable: true, nameserver: ["system"] })
+// names: abroad by DoH inside the VPN; the country's and "always direct" by its resolver, directly;
+// never "system" (resolv.conf is resolved, which asks Meta, that is mihomo: a loop)
+assert.deepStrictEqual(cfg.dns, { enable: true,
+  nameserver: ["https://9.9.9.9/dns-query#VPN"],
+  "proxy-server-nameserver": ["77.88.8.8"],
+  "nameserver-policy": { "geosite:category-ru": ["77.88.8.8"], "+.ru": ["77.88.8.8"], "+.su": ["77.88.8.8"],
+    "+.xn--p1ai": ["77.88.8.8"], "+.github.com": ["77.88.8.8"] } })
+assert.ok(!JSON.stringify(cfg.dns).includes("system"))
 // DNS goes past TUN: without sniffing no connection has a name, and no domain rule matches
 assert.strictEqual(cfg.sniffer.enable, true)
 assert.strictEqual(cfg.sniffer["parse-pure-ip"], true)
@@ -169,6 +176,9 @@ assert.deepStrictEqual(cfg.rules, [
   "MATCH,VPN"])
 cfg = M.buildConfig(M.patch(cs, { country: "", blockAds: false }))
 assert.ok(!cfg.rules.some(r => /GEOSITE|GEOIP|DOMAIN-SUFFIX,ru,/.test(r)))
+assert.deepStrictEqual(cfg.dns["nameserver-policy"], { "+.github.com": ["9.9.9.9"] })
+assert.deepStrictEqual(cfg.dns["proxy-server-nameserver"], ["9.9.9.9"])
+assert.deepStrictEqual(M.buildConfig(M.patch(M.defaults("k"), { country: "" })).dns["nameserver-policy"], {})
 // no country: no networks to splice, nothing to download
 assert.deepStrictEqual(cfg.tun["route-exclude-address"], PRIV)
 assert.strictEqual(M.writerEnv(M.patch(cs, { country: "" })).CIDRS_URL, "")
