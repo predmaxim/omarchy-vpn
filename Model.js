@@ -507,25 +507,26 @@ function buildConfig(state) {
   // ones (vpn-guard's Quad9 :9953, a closer match). Never "system": that is resolv.conf, resolved,
   // which asks Meta again — a loop. Names abroad: DoH inside the VPN only. The country's and
   // "always direct" ones, the VPN servers' and the subscriptions' hosts (a dead VPN must not stop
-  // its own re-download): the direct resolver, past the VPN.
+  // their lookup; the download follows the rules): the direct resolver, past the VPN.
   // shortcut: Xray resolves its servers' names through the system, so through the VPN; all
   // addresses are IPs now — send a subscription's server domains to `direct` if one has them.
   var direct = country ? country.dns : ["9.9.9.9"]
   var abroad = ["https://9.9.9.9/dns-query#VPN"]
   // mihomo takes the first matching entry (names in a row share one trie, where the closer
   // name wins). The rules take "always through VPN" first, so does DNS: even a name under .ru
-  // or geosite-ru. Subscription hosts in the same trie: under such a name they stay direct.
+  // or geosite-ru. A name under or equal to one of them ("always direct", a subscription's
+  // host) goes through the VPN by the rules, so does its lookup: both cut while it is down.
+  var underVpn = function(d) {
+    return state.proxyDomains.some(function(p) { return d === p || d.slice(-p.length - 1) === "." + p })
+  }
   var policy = {}
   state.proxyDomains.forEach(function(d) { policy["+." + d] = abroad })
-  subs.forEach(function(s) { var h = s.url && normalizeDomain(s.url); if (h) policy[h] = direct })
+  subs.forEach(function(s) { var h = s.url && normalizeDomain(s.url); if (h && !underVpn(h)) policy[h] = direct })
   if (country) {
     policy["geosite:" + country.geosite] = direct
     country.suffixes.forEach(function(t) { policy["+." + t] = direct })
   }
-  state.directDomains.forEach(function(d) {
-    // under an "always through VPN" name the rules send it through the VPN: its name too
-    if (!state.proxyDomains.some(function(p) { return d.slice(-p.length - 1) === "." + p })) policy["+." + d] = direct
-  })
+  state.directDomains.forEach(function(d) { if (!underVpn(d)) policy["+." + d] = direct })
   var config = {
     "mode": "rule",
     "log-level": "warning",

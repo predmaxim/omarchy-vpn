@@ -157,18 +157,19 @@ assert.deepStrictEqual(cfg.dns, { enable: true,
 // under .ru or geosite-ru still goes through the VPN
 assert.deepStrictEqual(Object.keys(cfg.dns["nameserver-policy"]).slice(0, 2), ["+.kinopoisk.ru", "geosite:category-ru"])
 assert.ok(!JSON.stringify(cfg.dns).includes("system"))
-// subscription hosts directly too: a dead VPN must not stop its own re-download; never an IP key;
-// under an "always through VPN" name too (same trie, before geosite: the closer name wins)
+// subscription hosts directly too: a dead VPN must not stop their lookup; never an IP key
 let sh = M.addSubscription(cs, { id: "s3", name: "a", kind: "url", url: "https://Sub.Example.org:8443/x?t=1", interval: 3600 }).state
 sh = M.addSubscription(sh, { id: "s4", name: "b", kind: "url", url: "https://203.0.113.9/s", interval: 3600 }).state
-sh = M.addDomain(sh, "proxyDomains", "example.org").state
-sh = M.addDomain(sh, "proxyDomains", "sub.example.org").state
-const shp = M.buildConfig(sh).dns["nameserver-policy"], shk = Object.keys(shp)
+const shp = M.buildConfig(sh).dns["nameserver-policy"]
 assert.deepStrictEqual(shp["sub.example.org"], ["77.88.8.8"])
-// after the VPN domains: "+.sub.example.org" also sets sub.example.org itself, the later key wins
-assert.ok(shk.indexOf("+.sub.example.org") < shk.indexOf("sub.example.org"))
-assert.ok(shk.indexOf("sub.example.org") < shk.indexOf("geosite:category-ru"))
 assert.ok(!Object.keys(shp).some(k => k.includes("203.0.113.9")))
+// but not under or equal to an "always through VPN" name: its download goes through the VPN by
+// the rules, so does its lookup — both cut while the VPN is down
+for (const p of ["example.org", "sub.example.org"]) {
+  const pp = M.buildConfig(M.addDomain(sh, "proxyDomains", p).state).dns["nameserver-policy"]
+  assert.strictEqual(pp["sub.example.org"], undefined, p)
+  assert.deepStrictEqual(pp["+." + p], VPN_DNS, p)
+}
 // Some connections come as a bare IP (names mihomo did not answer): without sniffing no domain rule matches them
 assert.strictEqual(cfg.sniffer.enable, true)
 assert.strictEqual(cfg.sniffer["parse-pure-ip"], true)
@@ -201,6 +202,9 @@ let nest = M.addDomain(M.patch(M.defaults("k"), { country: "" }), "proxyDomains"
 nest = M.addDomain(nest, "directDomains", "a.example.org").state
 nest = M.addDomain(nest, "directDomains", "notexample.org").state
 assert.deepStrictEqual(M.buildConfig(nest).dns["nameserver-policy"], { "+.example.org": VPN_DNS, "+.notexample.org": ["9.9.9.9"] })
+// a domain in both lists (only by a hand edit of state.json): "always through VPN" wins, as in the rules
+const both = M.patch(M.defaults("k"), { country: "", proxyDomains: ["a.test"], directDomains: ["a.test"] })
+assert.deepStrictEqual(M.buildConfig(both).dns["nameserver-policy"], { "+.a.test": VPN_DNS })
 // no country: no networks to splice, nothing to download
 assert.deepStrictEqual(cfg.tun["route-exclude-address"], PRIV)
 assert.strictEqual(M.writerEnv(M.patch(cs, { country: "" })).CIDRS_URL, "")
